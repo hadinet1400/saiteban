@@ -1,4 +1,4 @@
-/* سایت‌بان — پوسته اپ، مسیریابی و داشبورد */
+/* سایت‌بان — پوسته اپ، مسیریابی، اتصال و قفل */
 (function (global) {
 	'use strict';
 
@@ -6,9 +6,11 @@
 		session: null,
 		dashboard: null,
 		pages: {},
-		installed: false,
+		locked: false,
 		lastNotificationId: null,
-		pollTimer: null
+		pollTimer: null,
+		hideAt: 0,
+		installPrompt: null
 	};
 
 	var TABS = [
@@ -42,10 +44,12 @@
 
 	App.go = function (path, replace) {
 		var target = '#/' + String(path).replace(/^#?\/?/, '');
+
 		if (location.hash === target) {
 			render();
 			return;
 		}
+
 		if (replace) {
 			history.replaceState(null, '', target);
 			render();
@@ -101,6 +105,11 @@
 		}
 
 		right += '<button class="icon-btn" data-action="refresh" aria-label="تازه‌سازی">↻</button>';
+
+		if (Store.hasLock()) {
+			right += '<button class="icon-btn" data-action="lock" aria-label="قفل">🔒</button>';
+		}
+
 		right += '<button class="icon-btn" data-action="notifications" aria-label="اعلان‌ها">🔔' +
 			(unread > 0 ? '<span class="badge-dot">' + (unread > 9 ? '9+' : UI.num(unread)) + '</span>' : '') +
 			'</button>';
@@ -132,20 +141,24 @@
 	/* ---------- رندر ---------- */
 
 	async function render() {
-		var route = parseHash();
-		var page = App.pages[route.name] || App.pages.dashboard;
-
-		if (!API.connection) {
-			renderPairing(route);
+		if (App.locked) {
 			return;
 		}
+
+		if (!API.site) {
+			renderConnect();
+			return;
+		}
+
+		var route = parseHash();
+		var page = App.pages[route.name] || App.pages.dashboard;
 
 		if (!App.session) {
 			try {
 				App.session = await API.get('/me');
 			} catch (error) {
 				if (error.status === 401) {
-					renderPairing(route);
+					handleLost();
 					return;
 				}
 				App.shell('<div class="notice warn">' + UI.esc(error.message) + '</div>' +
@@ -174,9 +187,10 @@
 			}
 		} catch (error) {
 			if (error.status === 401) {
-				renderPairing(route);
+				handleLost();
 				return;
 			}
+
 			App.shell(
 				'<div class="notice warn">' + UI.esc(error.message || 'خطای نامشخص') + '</div>' +
 				'<button class="btn btn-primary btn-block" data-action="refresh">تلاش دوباره</button>',
@@ -189,218 +203,689 @@
 
 	App.refresh = async function (silent) {
 		App.session = null;
+
 		if (!silent) {
 			try {
 				App.session = await API.get('/me');
 			} catch (error) {
 				if (error.status === 401) {
-					renderPairing(parseHash());
+					handleLost();
 					return;
 				}
 			}
 		}
+
 		await render();
 	};
 
-	/* ---------- اتصال ---------- */
+	function handleLost() {
+		App.session = null;
 
-	function renderPairing(route) {
+		if (API.site) {
+			Store.removeSite(API.site.id);
+			API.site = Store.active();
+			API.router = API.site ? API.site.router : 'pretty';
+		}
+
+		App.locked = false;
+		renderConnect('دسترسی این دستگاه لغو شده است؛ با کد تازه وصل شوید.');
+	}
+
+	/* ================= آدرس سایت ================= */
+
+	function normalizeUrlInput(value) {
+		return String(value || '').trim().replace(/\s+/g, '');
+	}
+
+	async function connectSite(rawBase, code, onProgress) {
+		var base = normalizeUrlInput(rawBase);
+		var cleanCode = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+		if (!base) {
+			throw new Error('آدرس سایت را وارد کنید.');
+		}
+
+		if (cleanCode.length !== 8) {
+			throw new Error('کد اتصال باید ۸ کاراکتر باشد.');
+		}
+
+		if (onProgress) {
+			onProgress('در حال بررسی سایت…');
+		}
+
+		var result = await API.pair(base, cleanCode);
+
+		if (onProgress) {
+			onProgress('در حال آماده‌سازی…');
+		}
+
+		App.session = null;
+		App.lastNotificationId = null;
+
+		return result;
+	}
+
+	/* ================= صفحه اتصال ================= */
+
+	function renderConnect(notice) {
+		App.locked = false;
+
 		var app = document.getElementById('app');
-		var code = (route.query && route.query.get('c')) || '';
-		var bootstrap = document.getElementById('boot');
+		var boot = document.getElementById('boot');
+		var sites = Store.sites();
+		var selfHosted = /\/saiteban\/?$/i.test(location.pathname) || /\bsaiteban\b/i.test(location.pathname);
+		var prefill = selfHosted ? location.origin : '';
+		var hashRoute = parseHash();
+		var presetCode = hashRoute.query.get('c') || '';
 
-		if (bootstrap) {
-			bootstrap.hidden = true;
+		var siteParam = hashRoute.query.get('site');
+
+		if (siteParam) {
+			prefill = siteParam;
+		}
+
+		if (boot) {
+			boot.hidden = true;
 		}
 
 		app.hidden = false;
+
 		app.innerHTML =
 			'<div class="auth-wrap">' +
 			'<div class="auth-logo">🛡</div>' +
 			'<h1 class="auth-title">سایت‌بان</h1>' +
 			'<p class="auth-sub">مدیریت سایت وردپرس از گوشی — امن، بدون سرور واسط</p>' +
 
+			(notice ? '<div class="notice warn">' + UI.esc(notice) + '</div>' : '') +
+
 			'<div class="card">' +
 			'<div class="field">' +
+			'<label>آدرس سایت</label>' +
+			'<input class="input" id="pair-site" inputmode="url" autocomplete="off" dir="ltr" placeholder="https://example.com" value="' + UI.esc(prefill) + '" />' +
+			'<em class="hint">همان آدرسی که با آن وارد پیشخوان وردپرس می‌شوید.</em>' +
+			'</div>' +
+
+			'<div class="field">' +
 			'<label>کد اتصال</label>' +
-			'<input class="input code-input" id="pair-code" inputmode="text" autocomplete="off" maxlength="8" placeholder="ABCD2345" value="' + UI.esc(code) + '" />' +
+			'<input class="input code-input" id="pair-code" inputmode="text" autocomplete="off" maxlength="8" placeholder="ABCD2345" value="' + UI.esc(presetCode) + '" />' +
+			'<em class="hint">در پیشخوان سایت: سایت‌بان → اتصال اپ</em>' +
 			'</div>' +
+
 			'<button class="btn btn-primary btn-block" id="pair-submit">اتصال به سایت</button>' +
-			'<button class="btn btn-block btn-ghost" id="pair-scan" style="margin-top:8px">📷 اسکن QR</button>' +
+			'<button class="btn btn-block" id="pair-scan" style="margin-top:8px">📷 اسکن QR</button>' +
 			'<div id="pair-error" class="notice warn hidden" style="margin-top:12px"></div>' +
+			'<div id="pair-progress" class="tiny muted hidden" style="margin-top:10px;text-align:center"></div>' +
 			'</div>' +
+
+			(sites.length ? '<div class="card">' +
+				'<div class="card-title">سایت‌های قبلی</div>' +
+				'<div class="stack">' + sites.map(function (site) {
+					return '<button class="btn btn-block" data-old="' + UI.esc(site.id) + '" style="justify-content:flex-start;text-align:right">' +
+						'<span style="font-size:16px">🌐</span>' +
+						'<span style="flex:1;min-width:0;margin-inline-start:8px">' +
+						'<strong style="display:block">' + UI.esc(site.name) + '</strong>' +
+						'<span class="tiny muted" dir="ltr" style="display:block;overflow:hidden;text-overflow:ellipsis">' + UI.esc(site.base) + '</span>' +
+						'</span></button>';
+				}).join('') + '</div></div>' : '') +
 
 			'<div class="card">' +
 			'<div class="card-title">چطور کد بگیرم؟</div>' +
 			'<ol class="auth-steps">' +
-			'<li>در پیشخوان وردپرس به «سایت‌بان → اتصال اپ» بروید.</li>' +
-			'<li>دکمه «ساخت کد اتصال» را بزنید.</li>' +
-			'<li>کد ۸ رقمی را همین‌جا وارد کنید یا QR را اسکن کنید.</li>' +
+			'<li>افزونه «سایت‌بان» را در سایت وردپرس نصب و فعال کنید.</li>' +
+			'<li>در پیشخوان به «سایت‌بان → اتصال اپ» بروید.</li>' +
+			'<li>دکمه «ساخت کد اتصال» را بزنید؛ کد ۸ کاراکتری می‌گیرید.</li>' +
+			'<li>آدرس سایت و کد را همین‌جا وارد کنید یا QR را اسکن کنید.</li>' +
 			'</ol>' +
 			'<p class="tiny muted" style="margin-top:10px">این اپ رمز عبور شما را ذخیره نمی‌کند؛ فقط یک کلید مخصوص همین گوشی می‌گیرد.</p>' +
 			'</div>' +
+
+			'<div id="install-slot"></div>' +
 			'</div>';
 
-		var input = document.getElementById('pair-code');
-		var button = document.getElementById('pair-submit');
-		var errorBox = document.getElementById('pair-error');
+		var siteInput = app.querySelector('#pair-site');
+		var codeInput = app.querySelector('#pair-code');
+		var button = app.querySelector('#pair-submit');
+		var errorBox = app.querySelector('#pair-error');
+		var progress = app.querySelector('#pair-progress');
 
 		function showError(message) {
 			errorBox.textContent = message;
 			errorBox.classList.remove('hidden');
 		}
 
-		function normalize(value) {
+		function normalizeCode(value) {
 			return String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 		}
 
-		input.addEventListener('input', function () {
-			input.value = normalize(input.value);
+		codeInput.addEventListener('input', function () {
+			codeInput.value = normalizeCode(codeInput.value);
 		});
 
-		input.addEventListener('keydown', function (event) {
-			if (event.key === 'Enter') {
-				submit();
-			}
-		});
+		function busy(state, label) {
+			button.disabled = state;
+			button.innerHTML = state ? '<span class="spin"></span> ' + UI.esc(label || 'در حال اتصال…') : 'اتصال به سایت';
+		}
 
 		async function submit() {
-			var value = normalize(input.value);
-
-			if (value.length !== 8) {
-				showError('کد باید ۸ کاراکتر باشد.');
-				return;
-			}
-
-			button.disabled = true;
-			button.innerHTML = '<span class="spin"></span> در حال اتصال…';
 			errorBox.classList.add('hidden');
+			errorBox.textContent = '';
+			progress.classList.remove('hidden');
+			progress.textContent = 'در حال بررسی سایت…';
+			busy(true);
 
 			try {
-				var data = await API.pair(value);
-				App.session = null;
-				UI.toast('به ' + (data.site ? data.site.name : 'سایت') + ' متصل شدید', 'ok');
+				var result = await connectSite(siteInput.value, codeInput.value);
+
+				progress.textContent = '';
+				progress.classList.add('hidden');
+
+				UI.toast('به ' + result.record.name + ' متصل شدید', 'ok');
+
 				history.replaceState(null, '', '#/dashboard');
-				await render();
-				startPolling();
+
+				if (Store.hasLock()) {
+					App.locked = false;
+					enterApp();
+				} else {
+					renderLockSetup({ firstRun: true });
+				}
 			} catch (error) {
+				progress.classList.add('hidden');
 				showError(error.message);
-				button.disabled = false;
-				button.textContent = 'اتصال به سایت';
+				busy(false);
 			}
 		}
 
 		button.addEventListener('click', submit);
 
-		document.getElementById('pair-scan').addEventListener('click', function () {
-			scanQR(function (text) {
-				var match = String(text).match(/[?&]c=([A-Za-z0-9]{8})/);
-				if (match) {
-					input.value = normalize(match[1]);
-					submit();
-					return;
-				}
-
-				var plain = normalize(text);
-				if (plain.length === 8) {
-					input.value = plain;
-					submit();
-					return;
-				}
-
-				showError('کد در تصویر پیدا نشد.');
-			 });
+		codeInput.addEventListener('keydown', function (event) {
+			if (event.key === 'Enter') {
+				submit();
+			}
 		});
 
-		if (code) {
-			setTimeout(submit, 350);
-		}
+		siteInput.addEventListener('keydown', function (event) {
+			if (event.key === 'Enter') {
+				codeInput.focus();
+			}
+		});
 
-		if (bootstrap) {
-			bootstrap.hidden = true;
+		app.querySelector('#pair-scan').addEventListener('click', function () {
+			scanQR(function (text) {
+				var parsed = API.parsePairLink(text);
+
+				if (!parsed || !parsed.code) {
+					showError('در تصویر کد اتصال پیدا نشد.');
+					return;
+				}
+
+				if (parsed.base) {
+					siteInput.value = parsed.base;
+				}
+
+				codeInput.value = parsed.code;
+
+				if (!normalizeUrlInput(siteInput.value)) {
+					showError('آدرس سایت را وارد کنید.');
+					siteInput.focus();
+					return;
+				}
+
+				submit();
+			});
+		});
+
+		app.querySelectorAll('[data-old]').forEach(function (node) {
+			node.addEventListener('click', function () {
+				var id = node.getAttribute('data-old');
+				API.useSite(id);
+				App.session = null;
+
+				if (Store.hasLock()) {
+					showLockScreen();
+				} else {
+					enterApp();
+				}
+			});
+		});
+
+		renderInstallCard(app.querySelector('#install-slot'));
+
+		if (presetCode && prefill) {
+			setTimeout(submit, 400);
 		}
 	}
 
-	/* ---------- اسکنر ---------- */
+	/* ---------- کارت نصب ---------- */
 
-	function scanQR(onResult) {
-		if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-			UI.toast('دوربین در این مرورگر در دسترس نیست؛ کد را دستی وارد کنید.', 'err');
+	function renderInstallCard(slot) {
+		if (!slot) {
 			return;
 		}
 
-		UI.sheet({
-			title: 'اسکن کد اتصال',
-			html:
-				'<div style="border-radius:14px;overflow:hidden;background:#000">' +
-				'<video id="qr-video" playsinline muted style="width:100%;display:block"></video>' +
-				'</div>' +
-				'<p class="tiny muted" style="margin-top:10px">دوربین را روی QR صفحه پیشخوان بگیرید.</p>',
-			onMount: function (root, close) {
-				var video = root.querySelector('#qr-video');
-				var stream = null;
-				var stopped = false;
+		var standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
-				function stop() {
-					stopped = true;
-					if (stream) {
-						stream.getTracks().forEach(function (track) {
-							track.stop();
-						});
-					}
+		if (standalone) {
+			slot.innerHTML = '';
+			return;
+		}
+
+		var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+
+		slot.innerHTML =
+			'<div class="card install-card">' +
+			'<div class="card-title">📲 نصب روی گوشی</div>' +
+			'<p class="small muted" style="margin:0 0 10px">این اپ را روی صفحه اصلی نصب کنید تا تمام‌صفحه و با آیکون خودش باز شود.</p>' +
+			(isIOS
+				? '<p class="small">در سافاری: دکمه <strong>اشتراک‌گذاری</strong> → <strong>Add to Home Screen</strong></p>'
+				: '<button class="btn btn-block" id="install-app">نصب روی گوشی</button>' +
+					'<p class="tiny muted" style="margin-top:8px;text-align:center">یا از منوی مرورگر «افزودن به صفحه اصلی» را بزنید.</p>') +
+			'</div>';
+
+		var button = slot.querySelector('#install-app');
+
+		if (button) {
+			button.addEventListener('click', async function () {
+				if (!App.installPrompt) {
+					UI.toast('از منوی مرورگر «افزودن به صفحه اصلی» را بزنید.', 'err');
+					return;
 				}
 
-				navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
-					.then(function (media) {
-						stream = media;
-						video.srcObject = media;
-						return video.play();
-					})
-					.then(function () {
-						if (!('BarcodeDetector' in global)) {
-							UI.toast('مرورگر شما اسکن خودکار ندارد؛ کد را دستی وارد کنید.', 'err');
-							stop();
-							close();
-							return;
+				App.installPrompt.prompt();
+				await App.installPrompt.userChoice;
+				App.installPrompt = null;
+			});
+		}
+	}
+
+	/* ================= صفحه قفل ================= */
+
+	function showLockScreen() {
+		App.locked = true;
+
+		var app = document.getElementById('app');
+		var boot = document.getElementById('boot');
+		var site = API.site || {};
+		var lock = Store.lock();
+
+		if (boot) {
+			boot.hidden = true;
+		}
+
+		app.hidden = false;
+
+		var blocked = Lock.blockedUntil();
+
+		if (blocked > 0) {
+			app.innerHTML = '<div class="auth-wrap"><div class="lock-body"><div class="lock-head">' +
+				'<div class="lock-avatar">⏳</div><h2>کمی صبر کنید</h2>' +
+				'<p class="lock-sub" data-wait></p></div></div></div>';
+
+			var waitNode = app.querySelector('[data-wait]');
+
+			var tick = function () {
+				var left = Lock.blockedUntil();
+
+				if (left <= 0) {
+					showLockScreen();
+					return;
+				}
+
+				waitNode.textContent = 'تا ' + UI.num(Math.ceil(left / 1000)) + ' ثانیه دیگر دوباره تلاش کنید.';
+				setTimeout(tick, 500);
+			};
+
+			tick();
+			return;
+		}
+
+		var bioReady = lock.type === 'bio';
+		var host = document.createElement('div');
+		host.className = 'auth-wrap';
+		app.innerHTML = '';
+		app.appendChild(host);
+
+		function unlocked() {
+			Lock.resetFailures();
+			App.locked = false;
+			enterApp();
+		}
+
+		function wrong() {
+			var state = Lock.registerFailure();
+
+			if (state.delay) {
+				UI.toast('تلاش‌های ناموفق زیاد شد؛ ' + UI.num(state.delay) + ' ثانیه صبر کنید.', 'err');
+				setTimeout(showLockScreen, 50);
+			}
+
+			return false;
+		}
+
+		function forgot() {
+			UI.confirm(
+				'اگر قفل را فراموش کرده‌اید، باید با یک کد اتصال تازه از پیشخوان سایت دوباره وصل شوید. ادامه می‌دهید؟',
+				function () {
+					Store.clearLock();
+					if (API.site) {
+						Store.removeSite(API.site.id);
+						API.site = Store.active();
+					}
+					App.locked = false;
+					renderConnect('برای بازیابی دسترسی، کد اتصال تازه بسازید.');
+				},
+				'شروع دوباره'
+			);
+		}
+
+		var extra =
+			'<div class="lock-foot">' +
+			'<button class="btn btn-ghost btn-sm" data-forgot>رمز را فراموش کرده‌ام</button>' +
+			'</div>';
+
+		if (lock.type === 'pattern') {
+			Lock.renderPattern(host, {
+				title: 'الگو را بکشید',
+				subtitle: site.name || '',
+				extra: extra,
+				onSubmit: function (seq) {
+					return Lock.checkPattern(lockedLock(), seq).then(function (ok) {
+						if (ok) {
+							unlocked();
+							return true;
 						}
-
-						var detector = new global.BarcodeDetector({ formats: ['qr_code'] });
-
-						var tick = function () {
-							if (stopped) {
-								return;
-							}
-							detector.detect(video)
-								.then(function (codes) {
-									if (codes && codes.length) {
-										var value = codes[0].rawValue;
-										stop();
-										close();
-										onResult(value);
-										return;
-									}
-									requestAnimationFrame(tick);
-								})
-								.catch(function () {
-									requestAnimationFrame(tick);
-								});
-						};
-
-						tick();
-					})
-					.catch(function () {
-						UI.toast('دسترسی به دوربین ممکن نشد.', 'err');
-						close();
+						return wrong();
 					});
+				}
+			});
+		} else {
+			Lock.renderPinPad(host, {
+				title: bioReady ? 'رمز یا اثر انگشت' : 'رمز را وارد کنید',
+				subtitle: site.name || '',
+				length: lock.len || 4,
+				bio: bioReady,
+				extra: extra,
+				onBio: bioReady ? runBio : null,
+				onSubmit: function (pin) {
+					return Lock.checkPin(lockedLock(), pin).then(function (ok) {
+						if (ok) {
+							unlocked();
+							return true;
+						}
+						return wrong();
+					});
+				}
+			});
+		}
 
-				return function () {
-					stop();
-				};
-			},
-			onClose: function () {
-				/* دوربین در onMount بسته شده است */
+		var forgotButton = host.querySelector('[data-forgot]');
+
+		if (forgotButton) {
+			forgotButton.addEventListener('click', forgot);
+		}
+
+		if (bioReady) {
+			setTimeout(runBio, 350);
+		}
+
+		async function runBio() {
+			try {
+				var ok = await Lock.verifyBio(lockedLock().credId);
+
+				if (ok) {
+					unlocked();
+				}
+			} catch (error) {
+				UI.toast('بیومتریک انجام نشد؛ رمز را وارد کنید.', 'err');
+			}
+		}
+	}
+
+	function lockedLock() {
+		return Store.lock();
+	}
+
+	/* ================= تنظیم قفل ================= */
+
+	function renderLockSetup(options) {
+		options = options || {};
+
+		var app = document.getElementById('app');
+		var boot = document.getElementById('boot');
+		var site = API.site || {};
+
+		if (boot) {
+			boot.hidden = true;
+		}
+
+		app.hidden = false;
+		app.innerHTML = '';
+
+		var host = document.createElement('div');
+		host.className = 'auth-wrap';
+
+		var step = 'choose';
+
+		function paintChoose() {
+			step = 'choose';
+
+			host.innerHTML =
+				'<div class="lock-body">' +
+				'<div class="lock-head">' +
+				'<div class="lock-avatar">🔐</div>' +
+				'<h2>' + (options.firstRun ? 'یک قفل برای اپ بگذارید' : 'قفل اپ') + '</h2>' +
+				'<p class="lock-sub">' + UI.esc(site.name || '') + ' — هر بار باز کردن اپ از شما رمز می‌خواهد.</p>' +
+				'</div>' +
+
+				'<div class="lock-options">' +
+				'<button class="lock-option" data-type="pin"><span class="lo-icon">🔢</span><span class="lo-text"><strong>پین</strong><em>۴ تا ۶ رقم</em></span><span class="lo-arrow">›</span></button>' +
+				'<button class="lock-option" data-type="pattern"><span class="lo-icon">✋</span><span class="lo-text"><strong>الگو</strong><em>کشیدن روی ۹ نقطه</em></span><span class="lo-arrow">›</span></button>' +
+				'<button class="lock-option" data-type="bio" hidden><span class="lo-icon">👆</span><span class="lo-text"><strong>اثر انگشت / چهره</strong><em>با پین پشتیبان</em></span><span class="lo-arrow">›</span></button>' +
+				'</div>' +
+
+				(options.firstRun
+					? '<button class="btn btn-ghost btn-block" data-skip style="margin-top:14px">فعلاً بدون قفل</button>'
+					: '<button class="btn btn-block" data-cancel style="margin-top:14px">انصراف</button>') +
+				'</div>';
+
+			host.querySelectorAll('[data-type]').forEach(function (button) {
+				button.addEventListener('click', function () {
+					var type = button.getAttribute('data-type');
+
+					if (type === 'pin') {
+						paintPin();
+					} else if (type === 'pattern') {
+						paintPattern();
+					} else {
+						paintBio();
+					}
+				});
+			});
+
+			var skip = host.querySelector('[data-skip]');
+			if (skip) {
+				skip.addEventListener('click', function () {
+					Store.clearLock();
+					finish();
+				});
+			}
+
+			var cancel = host.querySelector('[data-cancel]');
+			if (cancel) {
+				cancel.addEventListener('click', function () {
+					finish();
+				});
+			}
+		}
+
+		function finish() {
+			if (options.onDone) {
+				options.onDone();
+			} else {
+				enterApp();
+			}
+		}
+
+		function paintPin() {
+			var first = '';
+
+			Lock.renderPinPad(host, {
+				title: 'پین جدید را وارد کنید',
+				subtitle: '۴ تا ۶ رقم، بعد «تأیید» را بزنید',
+				length: 6,
+				min: 4,
+				confirm: true,
+				icon: '🔢',
+				onSubmit: function (value) {
+					first = value;
+
+					setTimeout(function () {
+						Lock.renderPinPad(host, {
+							title: 'پین را دوباره وارد کنید',
+							subtitle: 'برای اطمینان',
+							length: first.length,
+							icon: '🔢',
+							wrongMessage: 'تکرار پین مطابقت ندارد',
+							onSubmit: async function (second) {
+								if (second !== first) {
+									return false;
+								}
+
+								var lock = await Lock.makePin(first);
+								Store.setLock(lock);
+								UI.toast('قفل پین فعال شد', 'ok');
+								finish();
+								return true;
+							}
+						});
+					}, 200);
+
+					return true;
+				}
+			});
+		}
+
+		function paintPattern() {
+			var first = null;
+
+			Lock.renderPattern(host, {
+				title: 'الگوی جدید را بکشید',
+				subtitle: 'حداقل ۴ نقطه',
+				onSubmit: function (seq) {
+					first = seq.slice();
+
+					setTimeout(function () {
+						Lock.renderPattern(host, {
+							title: 'الگو را دوباره بکشید',
+							subtitle: 'برای اطمینان',
+							wrongMessage: 'الگو مطابقت ندارد',
+							onSubmit: async function (second) {
+								if (second.join('') !== first.join('')) {
+									return false;
+								}
+
+								var lock = await Lock.makePattern(first);
+								Store.setLock(lock);
+								UI.toast('قفل الگو فعال شد', 'ok');
+								finish();
+								return true;
+							}
+						});
+					}, 200);
+
+					return true;
+				}
+			});
+		}
+
+		function paintBio() {
+			Lock.renderPinPad(host, {
+				title: 'پین پشتیبان بگیرید',
+				subtitle: 'اگر اثر انگشت کار نکرد، با این وارد می‌شوید',
+				length: 6,
+				icon: '👆',
+				onSubmit: async function (pin) {
+					if (pin.length < 4) {
+						return false;
+					}
+
+					try {
+						var credId = await Lock.registerBio();
+						var lock = await Lock.makePin(pin);
+						lock.type = 'bio';
+						lock.credId = credId;
+						Store.setLock(lock);
+						UI.toast('قفل بیومتریک فعال شد', 'ok');
+						finish();
+						return true;
+					} catch (error) {
+						UI.toast('ثبت بیومتریک انجام نشد؛ پین ذخیره شد.', 'err');
+
+						var fallback = await Lock.makePin(pin);
+						Store.setLock(fallback);
+						finish();
+						return true;
+					}
+				}
+			});
+		}
+
+		paintChoose();
+
+		Lock.bioSupported().then(function (supported) {
+			var bioButton = host.querySelector('[data-type="bio"]');
+			if (bioButton && supported) {
+				bioButton.hidden = false;
 			}
 		});
+
+		app.appendChild(host);
+	}
+
+	App.openLockSettings = renderLockSetup;
+
+	/* ================= ورود به اپ ================= */
+
+	async function enterApp() {
+		var boot = document.getElementById('boot');
+		var app = document.getElementById('app');
+
+		if (boot) {
+			boot.hidden = true;
+		}
+
+		app.hidden = false;
+
+		try {
+			App.session = await API.get('/me');
+		} catch (error) {
+			if (error.status === 401) {
+				handleLost();
+				return;
+			}
+
+			app.innerHTML =
+				'<div class="auth-wrap">' +
+				'<div class="auth-logo">🛡</div>' +
+				'<h1 class="auth-title">سایت در دسترس نیست</h1>' +
+				'<p class="auth-sub">' + UI.esc(error.message) + '</p>' +
+				'<button class="btn btn-primary btn-block" id="retry">تلاش دوباره</button>' +
+				'<button class="btn btn-block btn-ghost" id="other" style="margin-top:8px">سایت دیگر / اتصال دوباره</button>' +
+				'</div>';
+
+			app.querySelector('#retry').addEventListener('click', function () {
+				location.reload();
+			});
+
+			app.querySelector('#other').addEventListener('click', function () {
+				renderConnect();
+			});
+
+			return;
+		}
+
+		await render();
+		startPolling();
 	}
 
 	/* ---------- داشبورد ---------- */
@@ -434,10 +919,9 @@
 		if (data.session.license && data.session.license.demo) {
 			html += '<div class="notice">حالت نمایشی فعال است؛ محدودیت لایسنس اعمال نمی‌شود.</div>';
 		} else if (data.session.license && data.session.license.blocking) {
-			html += '<div class="notice warn">لایسنس معتبر نیست: فقط مشاهده فعال است. برای تغییر سایت، لایسنس را از تنظیمات فعال или حالت نمایشی را روشن کنید.</div>';
+			html += '<div class="notice warn">لایسنس معتبر نیست: فقط مشاهده فعال است. برای تغییر سایت، لایسنس را از تنظیمات فعال کنید.</div>';
 		}
 
-		/* فروش */
 		if (woo) {
 			var today = Number(woo.revenue.today || 0);
 			var yesterday = Number(woo.revenue.yesterday || 0);
@@ -471,7 +955,6 @@
 			}
 		}
 
-		/* سلامت */
 		if (health) {
 			html += '<div class="card">' +
 				'<div class="row" style="gap:16px">' +
@@ -480,7 +963,7 @@
 				'<div style="font-weight:700;margin-bottom:4px">سلامت سایت</div>' +
 				'<div class="tiny muted">وردپرس ' + UI.esc(health.core.version) + ' • PHP ' + UI.esc(health.php.version) + '</div>' +
 				'<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">' +
-				'<span class="pill ' + (health.updates.total ? 'warn' : 'ok') + '">' + (health.updates.plugins + health.updates.themes + health.updates.core ? UI.num(health.updates.plugins + health.updates.themes + health.updates.core) + ' بروزرسانی' : 'همه‌چیز بروز') + '</span>' +
+				'<span class="pill ' + (health.updates.plugins + health.updates.themes + health.updates.core ? 'warn' : 'ok') + '">' + (health.updates.plugins + health.updates.themes + health.updates.core ? UI.num(health.updates.plugins + health.updates.themes + health.updates.core) + ' بروزرسانی' : 'همه‌چیز بروز') + '</span>' +
 				'<span class="pill ' + (health.ssl.enabled ? 'ok' : 'danger') + '">' + (health.ssl.enabled ? 'SSL فعال' : 'بدون SSL') + '</span>' +
 				(health.disk.percent !== null ? '<span class="pill ' + (health.disk.percent < 15 ? 'warn' : '') + '">فضا ' + UI.num(health.disk.percent) + '٪</span>' : '') +
 				'</div>' +
@@ -490,7 +973,6 @@
 				'</div>';
 		}
 
-		/* اعلان‌های تازه */
 		var notifications = data.notifications || [];
 
 		html += '<div class="card">' +
@@ -510,7 +992,6 @@
 
 		html += '</div>';
 
-		/* محتوای اخیر */
 		var recent = (data.content && data.content.recent) || [];
 
 		if (recent.length) {
@@ -577,13 +1058,14 @@
 							'</div>';
 					}).join('') + '</div>' +
 					'<button class="btn btn-block" id="mark-all" style="margin-top:10px">همه را خوانده‌شده کن</button>'
-					: UI.empty('🔔', 'اعلانی ندارید.')
-				,
+					: UI.empty('🔔', 'اعلانی ندارید.'),
 				onMount: function (root, close) {
 					var markAll = root.querySelector('#mark-all');
+
 					if (!markAll) {
 						return;
 					}
+
 					markAll.addEventListener('click', async function () {
 						try {
 							await API.post('/notifications/read', { all: true });
@@ -614,7 +1096,7 @@
 		}
 
 		App.pollTimer = setInterval(async function () {
-			if (document.hidden || !API.connection) {
+			if (document.hidden || !API.site || App.locked) {
 				return;
 			}
 
@@ -625,21 +1107,24 @@
 
 				if (items.length) {
 					var latest = items[0];
+
 					if (App.lastNotificationId && latest.id > App.lastNotificationId) {
 						UI.toast(latest.title, latest.type === 'order_new' ? 'ok' : '');
 					}
+
 					App.lastNotificationId = Math.max(App.lastNotificationId || 0, latest.id);
 				}
 
-				if (data.unread !== undefined && App.session) {
+				if (data.unread !== undefined && App.session && App.session.counts) {
 					var previous = App.session.counts.notifications_unread;
 					App.session.counts.notifications_unread = data.unread;
+
 					if (previous !== data.unread) {
 						updateBadges();
 					}
 				}
 			} catch (error) {
-				/* شبکه قطع است؛ بی‌صدا رد می‌شویم */
+				/* شبکه قطع است */
 			}
 		}, 25000);
 	}
@@ -662,10 +1147,40 @@
 		}
 	}
 
+	/* ---------- بستن خودکار ---------- */
+
+	function timeoutMs() {
+		var seconds = Store.lockTimeout();
+
+		if (seconds < 0) {
+			return Infinity;
+		}
+
+		return seconds * 1000;
+	}
+
+	document.addEventListener('visibilitychange', function () {
+		if (!Store.hasLock() || !API.site) {
+			return;
+		}
+
+		if (document.hidden) {
+			App.hideAt = Date.now();
+			return;
+		}
+
+		if (App.hideAt && Date.now() - App.hideAt >= timeoutMs()) {
+			showLockScreen();
+		}
+
+		App.hideAt = 0;
+	});
+
 	/* ---------- رویدادهای عمومی ---------- */
 
 	document.addEventListener('click', function (event) {
 		var action = event.target.closest('[data-action]');
+
 		if (!action) {
 			return;
 		}
@@ -678,16 +1193,22 @@
 			App.back();
 		} else if (name === 'notifications') {
 			openNotifications();
+		} else if (name === 'lock') {
+			showLockScreen();
 		}
 	});
 
 	window.addEventListener('hashchange', function () {
-		render();
+		if (!App.locked) {
+			render();
+		}
 	});
 
 	window.addEventListener('online', function () {
 		UI.toast('اتصال برقرار شد', 'ok');
-		App.refresh();
+		if (!App.locked) {
+			App.refresh();
+		}
 	});
 
 	window.addEventListener('offline', function () {
@@ -701,66 +1222,32 @@
 
 	/* ---------- شروع ---------- */
 
-	async function boot() {
-		var app = document.getElementById('app');
-		var bootstrap = document.getElementById('boot');
+	App.lockNow = showLockScreen;
+	App.showConnect = renderConnect;
+	App.lockSetup = renderLockSetup;
 
+	function boot() {
 		API.onUnauthorized = function () {
-			App.session = null;
-			renderPairing(parseHash());
-			UI.toast('دسترسی دستگاه لغو شده است؛ دوباره متصل شوید.', 'err');
+			handleLost();
 		};
 
-		API.load();
+		Store.load();
 
-		if (!API.connection) {
-			renderPairing(parseHash());
+		var site = Store.active();
+
+		if (!site) {
+			renderConnect();
 			return;
 		}
 
-		try {
-			App.session = await API.get('/me');
-		} catch (error) {
-			if (error.status === 401) {
-				renderPairing(parseHash());
-				return;
-			}
-			/* سایت در دسترس نیست ولی کلید داریم: صفحه اتصال با پیام */
-			if (bootstrap) {
-				bootstrap.hidden = true;
-			}
-			app.hidden = false;
-			app.innerHTML =
-				'<div class="auth-wrap">' +
-				'<div class="auth-logo">🛡</div>' +
-				'<h1 class="auth-title">سایت در دسترس نیست</h1>' +
-				'<p class="auth-sub">' + UI.esc(error.message) + '</p>' +
-				'<button class="btn btn-primary btn-block" id="retry">تلاش دوباره</button>' +
-				'<button class="btn btn-block btn-ghost" id="unlink" style="margin-top:8px">قطع اتصال این دستگاه</button>' +
-				'</div>';
-			document.getElementById('retry').addEventListener('click', function () {
-				location.reload();
-			});
-			document.getElementById('unlink').addEventListener('click', function () {
-				API.clear();
-				location.reload();
-			});
+		API.useSite(site.id);
+
+		if (Store.hasLock()) {
+			showLockScreen();
 			return;
 		}
 
-		if (bootstrap) {
-			bootstrap.hidden = true;
-		}
-		app.hidden = false;
-
-		await render();
-		startPolling();
-
-		if ('serviceWorker' in navigator) {
-			navigator.serviceWorker.register('sw.js', { scope: './' }).catch(function () {
-				/* بدون سرویس‌ورکر هم اپ کار می‌کند */
-			});
-		}
+		enterApp();
 	}
 
 	global.App = App;

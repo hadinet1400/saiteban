@@ -47,6 +47,13 @@
 			'</div>' +
 			'</div>' +
 
+			'<div class="card">' +
+			'<div class="card-title">امنیت اپ</div>' +
+			'<button class="btn btn-block" id="lock-settings">' +
+			(Store.hasLock() ? '🔒 تغییر قفل اپ' : '🔓 گذاشتن قفل برای اپ') +
+			'</button>' +
+			'</div>' +
+
 			'<div class="list">' + links.map(function (item) {
 				return '<div class="list-item" data-nav="' + item.path + '">' +
 					'<span style="font-size:20px">' + item.icon + '</span>' +
@@ -57,12 +64,28 @@
 			}).join('') + '</div>' +
 
 			'<div class="card" style="margin-top:12px">' +
+			'<div class="card-title">سایت‌های این اپ<span class="link" id="add-site">+ افزودن</span></div>' +
+			Store.sites().map(function (item) {
+				var active = API.site && API.site.id === item.id;
+				return '<div class="site-switch ' + (active ? 'active' : '') + '" data-switch="' + UI.esc(item.id) + '">' +
+					'<span style="font-size:18px">🌐</span>' +
+					'<div style="flex:1;min-width:0">' +
+					'<div class="small" style="font-weight:600">' + UI.esc(item.name) + (active ? ' ✓' : '') + '</div>' +
+					'<div class="tiny muted" dir="ltr" style="overflow:hidden;text-overflow:ellipsis">' + UI.esc(item.base) + '</div>' +
+					'</div>' +
+					(active ? '' : '<span class="pill">تعویض</span>') +
+					'</div>';
+			}).join('') +
+			'</div>' +
+
+			'<div class="card">' +
 			'<div class="card-title">درباره</div>' +
 			'<div class="small muted">' + UI.esc(site.name || '') + '</div>' +
 			'<div class="tiny muted">وردپرس ' + UI.esc(site.wp_version || '') + ' • افزونه سایت‌بان ' + UI.esc(site.plugin_version || '') + '</div>' +
+			'<div class="tiny muted">آدرس اپ: <span dir="ltr">' + UI.esc(API.site ? API.site.base : '') + '</span></div>' +
 			'</div>' +
 
-			'<button class="btn btn-block btn-danger" id="logout" style="margin-top:4px">قطع اتصال این گوشی</button>' +
+			'<button class="btn btn-block btn-danger" id="logout" style="margin-top:4px">قطع اتصال این گوشی از این سایت</button>' +
 			'<p class="tiny muted" style="text-align:center;margin-top:14px">سایت‌بان — مدیریت سایت از گوشی</p>';
 
 		return {
@@ -75,12 +98,56 @@
 					});
 				});
 
-				root.querySelector('#logout').addEventListener('click', function () {
-					UI.confirm('دسترسی این گوشی به سایت قطع شود؟', async function () {
-						await API.logout();
+				root.querySelector('[data-switch]') && root.querySelectorAll('[data-switch]').forEach(function (node) {
+					node.addEventListener('click', function () {
+						var id = node.getAttribute('data-switch');
+
+						if (API.site && API.site.id === id) {
+							return;
+						}
+
+						API.useSite(id);
 						App.session = null;
+						App.lastNotificationId = null;
 						location.hash = '#/dashboard';
-						location.reload();
+
+						if (Store.hasLock()) {
+							App.lockNow();
+						} else {
+							location.reload();
+						}
+					});
+				});
+
+				root.querySelector('#add-site').addEventListener('click', function () {
+					App.showConnect();
+				});
+
+				root.querySelector('#lock-settings').addEventListener('click', function () {
+					App.lockSetup({
+						onDone: function () {
+							App.session = null;
+							App.go('more', true);
+						}
+					});
+				});
+
+				root.querySelector('#logout').addEventListener('click', function () {
+					UI.confirm('این گوشی از این سایت قطع شود؟ برای اتصال دوباره به کد جدید نیاز دارید.', async function () {
+						var remaining = await API.logout();
+						App.session = null;
+
+						if (remaining) {
+							location.hash = '#/dashboard';
+
+							if (Store.hasLock()) {
+								App.lockNow();
+							} else {
+								location.reload();
+							}
+						} else {
+							App.showConnect('از سایت قطع شدید.');
+						}
 					}, 'قطع اتصال');
 				});
 			}

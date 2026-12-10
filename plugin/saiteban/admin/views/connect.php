@@ -53,15 +53,32 @@ $scope_labels = array(
 			<h2>۲. اتصال با کد یک‌بارمصرف</h2>
 
 			<?php if ( $has_code ) : ?>
-				<div class="sb-pair">
-					<div class="sb-qr" data-qr="<?php echo esc_attr( $pair_url ); ?>" id="sb-qr"></div>
-					<div class="sb-pair-info">
-						<p class="sb-label">کد اتصال</p>
-						<div class="sb-code" id="sb-code"><?php echo esc_html( $last_code['code'] ); ?></div>
-						<p class="sb-muted">دسترسی: <?php echo esc_html( $scope_labels[ $last_code['scope'] ] ?? $last_code['scope'] ); ?></p>
-						<p class="sb-muted">اعتبار: <span id="sb-countdown" data-until="<?php echo esc_attr( $remaining ); ?>"><?php echo esc_html( $remaining_label ); ?></span></p>
-						<p class="sb-muted">در اپ، دوربین را روی این کد بگیرید یا کد را دستی وارد کنید.</p>
+				<p class="sb-label">کد اتصال</p>
+				<div class="sb-code" id="sb-code"><?php echo esc_html( $last_code['code'] ); ?></div>
+				<p class="sb-muted">دسترسی: <?php echo esc_html( $scope_labels[ $last_code['scope'] ] ?? $last_code['scope'] ); ?></p>
+				<p class="sb-muted">اعتبار: <span id="sb-countdown" data-until="<?php echo esc_attr( $remaining ); ?>"><?php echo esc_html( $remaining_label ); ?></span></p>
+				<p class="sb-muted" style="margin-bottom:12px">کد فقط یک‌بار مصرف می‌شود. یکی از دو راه زیر را انتخاب کنید.</p>
+
+				<div class="sb-qr-pair">
+					<div class="sb-qr-box">
+						<div class="sb-qr" data-qr="<?php echo esc_attr( $pair_url ); ?>"></div>
+						<strong>اپ روی همین سایت</strong>
+						<span class="sb-muted">بدون نصب؛ از مرورگر باز می‌شود</span>
 					</div>
+
+					<?php if ( $standalone_url ) : ?>
+						<div class="sb-qr-box">
+							<div class="sb-qr" data-qr="<?php echo esc_attr( $standalone_url ); ?>"></div>
+							<strong>اپ نصب‌شده روی گوشی</strong>
+							<span class="sb-muted">از آدرس مستقل اپ</span>
+						</div>
+					<?php else : ?>
+						<div class="sb-qr-box sb-qr-box--empty">
+							<div class="sb-qr-placeholder">📱</div>
+							<strong>اپ نصب‌شده روی گوشی</strong>
+							<span class="sb-muted">آدرس اپ مستقل را در تنظیمات وارد کنید تا QR آن هم ساخته شود.</span>
+						</div>
+					<?php endif; ?>
 				</div>
 			<?php else : ?>
 				<p>یک کد بسازید، در اپ «اتصال به سایت» را بزنید و کد را وارد کنید (یا QR را اسکن کنید). کد فقط یک‌بار قابل استفاده است.</p>
@@ -134,6 +151,30 @@ $scope_labels = array(
 				</tbody>
 			</table>
 		<?php endif; ?>
+	</div>
+
+	<div class="sb-card">
+		<h2>اپ مستقل روی گوشی</h2>
+		<p class="sb-muted">اگر اپ را جدا از سایت میزبانی می‌کنید (مثلاً GitHub Pages)، آدرسش را اینجا بگذارید تا QR «اپ نصب‌شده» هم ساخته شود. اگر خالی باشد، فقط اپ روی همین سایت ارائه می‌شود.</p>
+
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+			<?php wp_nonce_field( 'saiteban_action' ); ?>
+			<input type="hidden" name="action" value="saiteban_action" />
+			<input type="hidden" name="task" value="save_settings" />
+
+			<label class="sb-field">
+				<span>آدرس اپ مستقل</span>
+				<input type="url" class="sb-input sb-url" name="standalone_app_url" dir="ltr" placeholder="https://username.github.io/saiteban/" value="<?php echo esc_attr( SB_Settings::get( 'standalone_app_url', '' ) ); ?>" />
+			</label>
+
+			<label class="sb-field">
+				<span>دامنه‌های مجاز اتصال (CORS)</span>
+				<textarea class="sb-input sb-url" name="cors_origins" rows="3" dir="ltr" placeholder="https://username.github.io"><?php echo esc_textarea( implode( "\n", (array) SB_Settings::get( 'cors_origins', array() ) ) ); ?></textarea>
+				<em class="sb-hint">هر خط یک آدرس کامل مبدأ، بدون مسیر. خالی = همه دامنه‌ها مجاز (احراز هویت با کلید دستگاه انجام می‌شود).</em>
+			</label>
+
+			<button type="submit" class="button">ذخیره</button>
+		</form>
 	</div>
 
 	<div class="sb-card sb-card--muted">

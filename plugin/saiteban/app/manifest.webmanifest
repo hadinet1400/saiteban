@@ -4,14 +4,20 @@
 	"description": "مدیریت سایت وردپرس از گوشی: سفارش‌ها، محتوا، دیدگاه‌ها، کاربران و سلامت سایت.",
 	"lang": "fa",
 	"dir": "rtl",
-	"start_url": "./",
+	"start_url": "./#/dashboard",
 	"scope": "./",
 	"display": "standalone",
-	"display_override": ["standalone", "minimal-ui"],
-	"orientation": "portrait",
+	"display_override": [
+		"standalone",
+		"minimal-ui"
+	],
+	"orientation": "any",
 	"background_color": "#0b1120",
 	"theme_color": "#0f172a",
-	"categories": ["productivity", "business"],
+	"categories": [
+		"productivity",
+		"business"
+	],
 	"icons": [
 		{
 			"src": "icons/icon-192.png",
@@ -36,12 +42,25 @@
 		{
 			"name": "سفارش‌ها",
 			"url": "./#/orders",
-			"icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
+			"icons": [
+				{
+					"src": "icons/icon-192.png",
+					"sizes": "192x192"
+				}
+			]
 		},
 		{
 			"name": "نوشته جدید",
 			"url": "./#/content/new",
-			"icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
+			"icons": [
+				{
+					"src": "icons/icon-192.png",
+					"sizes": "192x192"
+				}
+			]
 		}
-	]
+	],
+	"id": "./",
+	"prefer_related_applications": false,
+	"screenshots": []
 }

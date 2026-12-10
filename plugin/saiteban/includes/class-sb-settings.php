@@ -65,6 +65,8 @@ class SB_Settings {
 			'allowed_roles'      => array( 'administrator', 'editor', 'shop_manager' ),
 			'max_upload_mb'      => 16,
 			'pairing_ttl'        => 600,
+			'cors_origins'       => array(),
+			'standalone_app_url' => '',
 		);
 	}
 

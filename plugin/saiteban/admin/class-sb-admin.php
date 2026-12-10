@@ -121,8 +121,21 @@ class SB_Admin {
 		$app_url   = SB_App::runtime_url();
 
 		$pair_url = '';
+		$standalone_url = '';
+
 		if ( is_array( $last_code ) && ! empty( $last_code['code'] ) ) {
 			$pair_url = $app_url . '#/pair?c=' . rawurlencode( $last_code['code'] );
+
+			$external = trim( (string) SB_Settings::get( 'standalone_app_url', '' ) );
+			if ( '' !== $external ) {
+				$standalone_url = add_query_arg(
+					array(
+						'site' => home_url( '/' ),
+						'c'    => $last_code['code'],
+					),
+					$external
+				);
+			}
 		}
 
 		include SAITEBAN_DIR . 'admin/views/connect.php';
@@ -276,11 +289,41 @@ class SB_Admin {
 			'backup_before_update' => isset( $_POST['backup_before_update'] ) ? 1 : 0,
 			'activity_days'        => isset( $_POST['activity_days'] ) ? max( 7, min( 365, absint( $_POST['activity_days'] ) ) ) : 90,
 			'max_upload_mb'        => isset( $_POST['max_upload_mb'] ) ? max( 1, min( 128, absint( $_POST['max_upload_mb'] ) ) ) : 16,
+			'standalone_app_url'   => isset( $_POST['standalone_app_url'] ) ? esc_url_raw( wp_unslash( $_POST['standalone_app_url'] ) ) : '',
+			'cors_origins'         => self::parse_origins( $_POST['cors_origins'] ?? '' ),
 		);
 
 		SB_Settings::set( $update );
 		SB_Activity::log( 'settings_updated', 'settings', 0, 'تنظیمات از پیشخوان تغییر کرد' );
 		self::flash( 'تنظیمات ذخیره شد.' );
+	}
+
+	/**
+	 * تجزیه فهرست منشأهای مجاز (هر خط یکی).
+	 *
+	 * @param string $raw ورودی.
+	 * @return array
+	 */
+	private static function parse_origins( $raw ) {
+		$lines = preg_split( '/[\r\n,]+/', (string) wp_unslash( $raw ) );
+		$out   = array();
+
+		foreach ( (array) $lines as $line ) {
+			$line = trim( $line );
+
+			if ( '' === $line ) {
+				continue;
+			}
+
+			$line = esc_url_raw( $line );
+			$line = rtrim( $line, '/' );
+
+			if ( $line && ( 0 === strpos( $line, 'http://' ) || 0 === strpos( $line, 'https://' ) ) ) {
+				$out[] = $line;
+			}
+		}
+
+		return array_values( array_unique( $out ) );
 	}
 
 	/**

@@ -12,9 +12,12 @@
 
 	ready(function () {
 		/* QR */
-		var qrEl = document.querySelector('[data-qr]');
-		if (qrEl && window.SBQR && qrEl.getAttribute('data-qr')) {
-			window.SBQR.render(qrEl, qrEl.getAttribute('data-qr'), { dark: '#0f172a', quiet: 4 });
+		if (window.SBQR) {
+			document.querySelectorAll('[data-qr]').forEach(function (qrEl) {
+				if (qrEl.getAttribute('data-qr')) {
+					window.SBQR.render(qrEl, qrEl.getAttribute('data-qr'), { dark: '#0f172a', quiet: 4 });
+				}
+			});
 		}
 
 		/* کپی */

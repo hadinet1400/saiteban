@@ -948,3 +948,244 @@ a {
 .offline-bar + .topbar {
 	margin-top: 24px;
 }
+
+/* ---------- قفل و اتصال ---------- */
+
+.lock-body {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	padding: 12px 0 8px;
+}
+
+.lock-head {
+	text-align: center;
+	margin-bottom: 18px;
+	width: 100%;
+}
+
+.lock-avatar {
+	width: 74px;
+	height: 74px;
+	margin: 0 auto 12px;
+	border-radius: 24px;
+	display: grid;
+	place-items: center;
+	font-size: 32px;
+	background: var(--surface);
+	border: 1px solid var(--line);
+	box-shadow: var(--shadow);
+}
+
+.lock-avatar.shake,
+.pattern-wrap.shake {
+	animation: shake .4s;
+}
+
+@keyframes shake {
+	0%, 100% { transform: translateX(0); }
+	20% { transform: translateX(-6px); }
+	40% { transform: translateX(6px); }
+	60% { transform: translateX(-4px); }
+	80% { transform: translateX(4px); }
+}
+
+.lock-head h2 {
+	margin: 0 0 4px;
+	font-size: 18px;
+}
+
+.lock-sub {
+	margin: 0;
+	color: var(--muted);
+	font-size: 12px;
+}
+
+.pin-dots {
+	display: flex;
+	gap: 12px;
+	margin: 8px 0 14px;
+	direction: ltr;
+}
+
+.pin-dots span {
+	width: 13px;
+	height: 13px;
+	border-radius: 50%;
+	border: 1.5px solid var(--line);
+	background: transparent;
+	transition: background .12s, transform .12s;
+}
+
+.pin-dots span.on {
+	background: var(--brand);
+	border-color: var(--brand);
+	transform: scale(1.1);
+}
+
+.pin-error {
+	min-height: 18px;
+	color: var(--danger);
+	font-size: 12px;
+	margin-bottom: 6px;
+	text-align: center;
+}
+
+.pin-pad {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 10px;
+	width: 100%;
+	max-width: 300px;
+	direction: ltr;
+}
+
+.pin-pad button {
+	height: 62px;
+	border-radius: 18px;
+	border: 1px solid var(--line);
+	background: var(--surface);
+	font-size: 22px;
+	font-weight: 600;
+	cursor: pointer;
+	transition: background .12s, transform .08s;
+}
+
+.pin-pad button:active {
+	background: var(--brand-soft);
+	transform: scale(.97);
+}
+
+.pin-pad .pin-fn {
+	font-size: 17px;
+	color: var(--muted);
+	background: transparent;
+	border-color: transparent;
+}
+
+.pin-pad .pin-ok {
+	grid-column: span 3;
+	height: 48px;
+	font-size: 15px;
+	font-weight: 700;
+	background: linear-gradient(135deg, var(--brand), var(--brand-2));
+	color: #fff;
+	border: 0;
+}
+
+.lock-foot {
+	margin-top: 18px;
+	text-align: center;
+}
+
+.pattern-wrap {
+	width: 100%;
+	max-width: 300px;
+	aspect-ratio: 1;
+}
+
+.pattern {
+	width: 100%;
+	height: 100%;
+	touch-action: none;
+	user-select: none;
+}
+
+.pattern .node {
+	fill: var(--surface-2);
+	stroke: var(--line);
+	stroke-width: 3;
+	transition: fill .1s;
+}
+
+.pattern .node.on {
+	fill: var(--brand);
+	stroke: var(--brand);
+}
+
+.pattern .pline {
+	stroke: var(--brand);
+	stroke-width: 6;
+	stroke-linecap: round;
+}
+
+.lock-options {
+	width: 100%;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	margin-top: 6px;
+}
+
+.lock-option {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	width: 100%;
+	padding: 14px;
+	border-radius: 16px;
+	border: 1px solid var(--line);
+	background: var(--surface);
+	cursor: pointer;
+	text-align: right;
+}
+
+.lock-option:active {
+	background: var(--surface-2);
+}
+
+.lo-icon {
+	font-size: 22px;
+}
+
+.lo-text {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+}
+
+.lo-text strong {
+	font-size: 14px;
+}
+
+.lo-text em {
+	font-style: normal;
+	font-size: 11px;
+	color: var(--muted);
+}
+
+.lo-arrow {
+	color: var(--muted);
+	font-size: 20px;
+}
+
+.hint {
+	display: block;
+	font-style: normal;
+	font-size: 11px;
+	color: var(--muted);
+	margin-top: 5px;
+}
+
+.install-card .btn {
+	margin-top: 4px;
+}
+
+/* ---------- انتخاب سایت ---------- */
+
+.site-switch {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 12px;
+	border-radius: 14px;
+	border: 1px solid var(--line);
+	background: var(--surface);
+	margin-bottom: 8px;
+	cursor: pointer;
+}
+
+.site-switch.active {
+	border-color: var(--brand);
+	background: var(--brand-soft);
+}

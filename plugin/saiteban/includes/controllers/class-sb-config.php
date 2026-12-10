@@ -41,6 +41,8 @@ class SB_Config {
 			'allowed_roles' => array_values( (array) $settings['allowed_roles'] ),
 			'license'      => SB_License::status(),
 			'app_url'      => SB_App::runtime_url(),
+			'standalone_app_url' => (string) SB_Settings::get( 'standalone_app_url', '' ),
+			'cors_origins'       => array_values( (array) SB_Settings::get( 'cors_origins', array() ) ),
 			'permalink_ok' => SB_App::pretty_permalinks(),
 			'events'       => array(
 				array( 'slug' => 'order_new', 'label' => 'سفارش جدید' ),
@@ -135,6 +137,10 @@ class SB_Config {
 
 		if ( $request->has_param( 'activity_days' ) ) {
 			$update['activity_days'] = max( 7, min( 365, (int) $request->get_param( 'activity_days' ) ) );
+		}
+
+		if ( $request->has_param( 'standalone_app_url' ) ) {
+			$update['standalone_app_url'] = esc_url_raw( (string) $request->get_param( 'standalone_app_url' ) );
 		}
 
 		if ( $request->has_param( 'max_upload_mb' ) ) {

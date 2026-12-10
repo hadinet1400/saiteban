@@ -1,64 +1,124 @@
-/* سایت‌بان — کلاینت API با امضای HMAC */
+/* سایت‌بان — کلاینت API با امضای HMAC و پشتیبانی چند سایت */
 (function (global) {
 	'use strict';
 
 	var NS = 'saiteban/v1';
-	var STORAGE_KEY = 'sb.connection.v1';
 
 	var API = {
-		connection: null,
-		base: '',
+		site: null,
+		router: 'pretty',
 		onUnauthorized: null
 	};
 
-	/* ---------- ذخیره‌سازی ---------- */
-
-	API.load = function () {
-		try {
-			var raw = localStorage.getItem(STORAGE_KEY);
-			if (!raw) {
-				return null;
-			}
-			var parsed = JSON.parse(raw);
-			if (!parsed || !parsed.deviceId || !parsed.secret) {
-				return null;
-			}
-			API.connection = parsed;
-			return parsed;
-		} catch (error) {
-			return null;
+	/* سازگاری با کدهای قدیمی. */
+	Object.defineProperty(API, 'connection', {
+		get: function () {
+			return API.site;
 		}
-	};
-
-	API.save = function (connection) {
-		API.connection = connection;
-		try {
-			localStorage.setItem(STORAGE_KEY, JSON.stringify(connection));
-		} catch (error) {
-			/* حالت خصوصی مرورگر */
-		}
-	};
-
-	API.clear = function () {
-		API.connection = null;
-		try {
-			localStorage.removeItem(STORAGE_KEY);
-		} catch (error) {
-			/* نادیده */
-		}
-	};
+	});
 
 	/* ---------- ابزار ---------- */
 
-	function restRoot() {
-		if (global.SAITEBAN_REST) {
-			return global.SAITEBAN_REST;
+	function stripTrailing(value) {
+		return String(value || '').replace(/\/+$/, '');
+	}
+
+	/**
+	 * نرمال‌سازی آدرسی که کاربر تایپ می‌کند.
+	 * @param {string} raw ورودی.
+	 * @returns {string} آدرس پایه یا رشته خالی.
+	 */
+	API.normalizeBase = function (raw) {
+		var value = String(raw || '').trim();
+
+		if (!value) {
+			return '';
 		}
-		var base = (global.wpApiSettings && global.wpApiSettings.root) || '';
-		if (base) {
-			return base.replace(/\/$/, '');
+
+		// اگر کاربر فقط دامنه داد.
+		if (!/^https?:\/\//i.test(value)) {
+			value = 'https://' + value.replace(/^\/+/, '');
 		}
-		return location.origin + '/wp-json';
+
+		// حذف بخش‌های اضافی رایج.
+		value = value
+			.replace(/\/wp-admin\/?.*$/i, '')
+			.replace(/\/wp-login\.php.*$/i, '')
+			.replace(/\/wp-json\/?.*$/i, '')
+			.replace(/\/saiteban\/?.*$/i, '')
+			.replace(/\/\?rest_route=.*$/i, '');
+
+		try {
+			var url = new URL(value);
+
+			if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+				return '';
+			}
+
+			var path = url.pathname.replace(/\/+$/, '');
+
+			return stripTrailing(url.origin + path);
+		} catch (error) {
+			return '';
+		}
+	};
+
+	/**
+	 * آدرس‌های نامزد برای آزمایش.
+	 * @param {string} raw ورودی.
+	 * @returns {string[]}
+	 */
+	API.candidates = function (raw) {
+		var base = API.normalizeBase(raw);
+
+		if (!base) {
+			return [];
+		}
+
+		var list = [base];
+
+		try {
+			var url = new URL(base);
+			var root = stripTrailing(url.origin);
+
+			if (root !== base) {
+				list.push(root);
+			}
+		} catch (error) {
+			/* نادیده */
+		}
+
+		return list;
+	};
+
+	function hostOf(base) {
+		try {
+			return new URL(base).host.replace(/^www\./, '');
+		} catch (error) {
+			return base;
+		}
+	}
+
+	function buildUrl(route, query) {
+		var base = stripTrailing(API.site ? API.site.base : location.origin);
+		var params = [];
+
+		Object.keys(query || {}).forEach(function (key) {
+			var value = query[key];
+			if (value === undefined || value === null || value === '') {
+				return;
+			}
+			params.push(encodeURIComponent(key) + '=' + encodeURIComponent(value));
+		});
+
+		var tail = params.join('&');
+
+		if (API.router === 'query') {
+			var q = 'rest_route=' + encodeURIComponent(route);
+			return base + '/?' + q + (tail ? '&' + tail : '');
+		}
+
+		return base + '/wp-json' + route + (tail ? '?' + tail : '');
 	}
 
 	function hex(buffer) {
@@ -70,15 +130,6 @@
 		return out;
 	}
 
-	function hexToBytes(text) {
-		var clean = String(text).replace(/[^0-9a-f]/gi, '');
-		var bytes = new Uint8Array(clean.length / 2);
-		for (var i = 0; i < bytes.length; i++) {
-			bytes[i] = parseInt(clean.substr(i * 2, 2), 16);
-		}
-		return bytes;
-	}
-
 	async function sha256Hex(text) {
 		if (!global.crypto || !global.crypto.subtle) {
 			return simpleHash(text);
@@ -88,7 +139,7 @@
 		return hex(digest);
 	}
 
-	/* جایگزین بسیار ساده فقط برای مرورگرهای بدون WebCrypto (باید HTTPS باشد). */
+	/* جایگزین بسیار ساده فقط برای مرورگرهای بدون WebCrypto. */
 	function simpleHash(text) {
 		var hash = 5381;
 		for (var i = 0; i < text.length; i++) {
@@ -128,30 +179,26 @@
 		return hex(bytes.buffer);
 	}
 
+	/* ---------- خطا ---------- */
+
+	API.Error = function (message, status, code) {
+		this.name = 'ApiError';
+		this.message = message;
+		this.status = status;
+		this.code = code;
+	};
+	API.Error.prototype = Object.create(Error.prototype);
+
 	/* ---------- درخواست ---------- */
 
 	async function request(method, path, options) {
 		options = options || {};
 
 		var route = '/' + NS + path;
-		var url = restRoot() + route;
+		var url = buildUrl(route, options.query);
 		var bodyText = '';
 		var headers = { Accept: 'application/json' };
 		var body = null;
-
-		if (options.query) {
-			var params = [];
-			Object.keys(options.query).forEach(function (key) {
-				var value = options.query[key];
-				if (value === undefined || value === null || value === '') {
-					return;
-				}
-				params.push(encodeURIComponent(key) + '=' + encodeURIComponent(value));
-			});
-			if (params.length) {
-				url += (url.indexOf('?') === -1 ? '?' : '&') + params.join('&');
-			}
-		}
 
 		if (options.form) {
 			body = options.form;
@@ -162,14 +209,15 @@
 		}
 
 		var isMultipart = options.form instanceof FormData;
+		var hasCredentials = API.site && API.site.deviceId && API.site.secret;
 
-		if (API.connection) {
+		if (hasCredentials) {
 			var ts = String(Math.floor(Date.now() / 1000));
 			var n = nonce();
 			var bodyHash = isMultipart ? '-' : await sha256Hex(bodyText);
-			var sig = await signature(API.connection.secret, method, route, ts, n, bodyHash);
+			var sig = await signature(API.site.secret, method, route, ts, n, bodyHash);
 
-			headers.Authorization = 'Bearer ' + API.connection.deviceId + '.' + API.connection.secret;
+			headers.Authorization = 'Bearer ' + API.site.deviceId + '.' + API.site.secret;
 			headers['X-SB-Authorization'] = headers.Authorization;
 			headers['X-SB-Timestamp'] = ts;
 			headers['X-SB-Nonce'] = n;
@@ -178,16 +226,18 @@
 		}
 
 		var response;
+
 		try {
 			response = await fetch(url, {
 				method: method,
 				headers: headers,
 				body: body,
 				credentials: 'omit',
-				cache: 'no-store'
+				cache: 'no-store',
+				mode: 'cors'
 			});
 		} catch (error) {
-			throw new API.Error('اتصال به سایت برقرار نشد. اینترنت یا دسترسی سایت را بررسی کنید.', 0, 'offline');
+			throw new API.Error('اتصال به سایت برقرار نشد. اینترنت، HTTPS یا دسترسی سایت را بررسی کنید.', 0, 'offline');
 		}
 
 		var text = await response.text();
@@ -196,30 +246,23 @@
 		try {
 			data = text ? JSON.parse(text) : {};
 		} catch (error) {
-			data = { message: text ? text.slice(0, 200) : '' };
+			data = { message: text ? String(text).replace(/<[^>]*>/g, ' ').slice(0, 160) : '' };
 		}
 
 		if (!response.ok) {
 			var message = (data && data.message) || 'خطا در ارتباط با سایت';
-			if (response.status === 401 && API.connection) {
-				API.clear();
+
+			if (response.status === 401 && hasCredentials && path !== '/pair') {
 				if (typeof API.onUnauthorized === 'function') {
 					API.onUnauthorized(message);
 				}
 			}
+
 			throw new API.Error(message, response.status, data && data.code);
 		}
 
 		return data;
 	}
-
-	API.Error = function (message, status, code) {
-		this.name = 'ApiError';
-		this.message = message;
-		this.status = status;
-		this.code = code;
-	};
-	API.Error.prototype = Object.create(Error.prototype);
 
 	API.get = function (path, query) {
 		return request('GET', path, { query: query });
@@ -242,35 +285,158 @@
 		return request('POST', path, { form: form });
 	};
 
-	/* ---------- اتصال ---------- */
+	/* ---------- پیدا کردن سایت ---------- */
 
-	API.ping = async function () {
-		try {
-			return await request('GET', '/ping');
-		} catch (error) {
-			return null;
+	/**
+	 * بررسی اینکه آدرس داده‌شده یک سایت سایت‌بان است.
+	 * @param {string} raw آدرس.
+	 * @returns {Promise<{ok:boolean, base?:string, router?:string, info?:object, reason?:string, message?:string}>}
+	 */
+	API.probe = async function (raw) {
+		var list = API.candidates(raw);
+
+		if (!list.length) {
+			return { ok: false, reason: 'invalid', message: 'آدرس سایت معتبر نیست. نمونه: https://example.com' };
 		}
+
+		var routers = ['pretty', 'query'];
+		var networkError = false;
+
+		for (var i = 0; i < list.length; i++) {
+			for (var j = 0; j < routers.length; j++) {
+				var base = list[i];
+				var router = routers[j];
+				var route = '/' + NS + '/ping';
+				var url = router === 'pretty'
+					? base + '/wp-json' + route
+					: base + '/?rest_route=' + encodeURIComponent(route);
+
+				try {
+					var response = await fetch(url, {
+						method: 'GET',
+						headers: { Accept: 'application/json' },
+						mode: 'cors',
+						cache: 'no-store',
+						credentials: 'omit'
+					});
+
+					if (!response.ok) {
+						continue;
+					}
+
+					var data = await response.json();
+
+					if (data && data.ok && data.plugin === 'saiteban') {
+						return { ok: true, base: base, router: router, info: data };
+					}
+				} catch (error) {
+					networkError = true;
+				}
+			}
+		}
+
+		return networkError
+			? {
+				ok: false,
+				reason: 'network',
+				message: 'به سایت وصل نشد. آدرس، فعال بودن HTTPS و باز بودن دسترسی REST را بررسی کنید. اگر سایت روی HTTP است، اپ باید با HTTPS اجرا شود.'
+			}
+			: {
+				ok: false,
+				reason: 'notfound',
+				message: 'در این آدرس سایت‌بان پیدا نشد. مطمئن شوید افزونه فعال است و پیوندهای یکتا ذخیره شده‌اند.'
+			};
 	};
 
-	API.pair = async function (code, deviceName) {
-		var data = await request('POST', '/pair', {
-			body: {
-				code: code,
-				device_name: deviceName || API.guessDeviceName(),
-				platform: API.platform()
-			}
-		});
+	/* ---------- اتصال ---------- */
 
-		API.save({
+	API.pair = async function (rawBase, code, deviceName) {
+		var probe = await API.probe(rawBase);
+
+		if (!probe.ok) {
+			throw new API.Error(probe.message, 0, probe.reason);
+		}
+
+		API.site = { base: probe.base, router: probe.router };
+		API.router = probe.router;
+
+		var data;
+
+		try {
+			data = await request('POST', '/pair', {
+				body: {
+					code: code,
+					device_name: deviceName || API.guessDeviceName(),
+					platform: API.platform()
+				}
+			});
+		} catch (error) {
+			API.site = null;
+			throw error;
+		}
+
+		var record = {
+			id: probe.base + '|' + data.device_id,
+			base: probe.base,
+			router: probe.router,
+			name: hostOf(probe.base),
 			deviceId: data.device_id,
 			secret: data.secret,
 			scope: data.scope,
-			user: data.user,
-			origin: location.origin,
-			pairedAt: Date.now()
-		});
+			user: data.user || null,
+			addedAt: Date.now(),
+			lastUsed: Date.now()
+		};
 
-		return data;
+		API.site = record;
+
+		// نام واقعی سایت را از خود سایت می‌گیریم.
+		try {
+			var me = await API.get('/me');
+			record.name = (me.site && me.site.name) || record.name;
+			record.user = me.user || record.user;
+			record.scope = (me.device && me.device.scope) || record.scope;
+		} catch (error) {
+			/* نام دامنه کافی است */
+		}
+
+		Store.addSite(record);
+		Store.setActive(record.id);
+		API.site = Store.active();
+		API.router = API.site.router;
+
+		return { record: API.site, data: data };
+	};
+
+	API.useSite = function (id) {
+		Store.setActive(id);
+		API.site = Store.active();
+		API.router = API.site ? API.site.router : 'pretty';
+		return API.site;
+	};
+
+	API.logout = async function () {
+		if (API.site) {
+			try {
+				await request('POST', '/logout', { body: {} });
+			} catch (error) {
+				/* نادیده */
+			}
+			Store.removeSite(API.site.id);
+		}
+
+		API.site = Store.active();
+		API.router = API.site ? API.site.router : 'pretty';
+
+		return API.site;
+	};
+
+	API.forgetSite = function (id) {
+		var removed = id || (API.site && API.site.id);
+		Store.removeSite(removed);
+		API.site = Store.active();
+		API.router = API.site ? API.site.router : 'pretty';
+		return API.site;
 	};
 
 	API.guessDeviceName = function () {
@@ -291,15 +457,57 @@
 		return navigator.platform || '';
 	};
 
-	API.logout = async function () {
-		if (API.connection) {
+	/* ---------- ابزار مسیر ---------- */
+
+	/**
+	 * استخراج آدرس سایت و کد از یک QR یا لینک.
+	 * @param {string} text متن.
+	 * @returns {{base:string, code:string}|null}
+	 */
+	API.parsePairLink = function (text) {
+		var value = String(text || '').trim();
+
+		if (!value) {
+			return null;
+		}
+
+		var code = '';
+
+		var match = value.match(/[?&#]c=([A-Za-z0-9]{8})/);
+		if (match) {
+			code = match[1].toUpperCase();
+		}
+
+		// لینک کامل: آدرس سایت را از پارامتر site یا از همان دامنه برمی‌داریم.
+		if (/^https?:\/\//i.test(value)) {
 			try {
-				await request('POST', '/logout', { body: {} });
+				var url = new URL(value);
+				var siteParam = url.searchParams.get('site');
+
+				if (siteParam) {
+					return { base: API.normalizeBase(siteParam), code: code };
+				}
+
+				// اگر لینک از خود سایت است (‎/saiteban/#/pair?c=…‎)
+				if (/\/saiteban(\/|$)/i.test(url.pathname)) {
+					return { base: API.normalizeBase(url.origin), code: code };
+				}
+
+				// اگر آدرس همین اپ باشد، برای سایت اطلاعاتی ندارد.
+				if (url.origin !== location.origin) {
+					return { base: API.normalizeBase(url.origin), code: code };
+				}
 			} catch (error) {
-				/* نادیده */
+				return null;
 			}
 		}
-		API.clear();
+
+		// فقط کد.
+		if (/^[A-Za-z0-9]{8}$/.test(value)) {
+			return { base: '', code: value.toUpperCase() };
+		}
+
+		return null;
 	};
 
 	global.API = API;
