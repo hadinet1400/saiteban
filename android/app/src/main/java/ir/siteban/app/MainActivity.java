@@ -53,6 +53,18 @@ public class MainActivity extends Activity {
 	/** مبدأ بیرونی که داخل همین WebView باز است (مثلاً پیشخوان وردپرس). */
 	private String inAppOrigin;
 
+	/**
+	 * تنها مبدأ سایتی که کاربر به آن وصل شده است.
+	 *
+	 * پل بومی و آدرس‌های siteban://open فقط برای همین مبدأ پذیرفته می‌شوند؛
+	 * این‌طور یک لینک ناشناس نمی‌تواند WebView را به سایت دیگری ببرد و
+	 * پل بومی در دسترس صفحه‌ای بیرونی قرار بگیرد.
+	 */
+	private String allowedOrigin;
+
+	private static final String PREFS = "siteban";
+	private static final String PREF_ORIGIN = "site_origin";
+
 	@SuppressLint("SetJavaScriptEnabled")
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
@@ -73,12 +85,23 @@ public class MainActivity extends Activity {
 		settings.setSupportZoom(false);
 		settings.setBuiltInZoomControls(false);
 		settings.setDisplayZoomControls(false);
-		settings.setLoadWithOverviewMode(true);
-		settings.setUseWideViewPort(true);
+		// این دو تنظیم باعث می‌شدند WebView صفحه را با عرض پهن (~۹۸۰ پیکسل)
+		// رندر کند؛ در نتیجه طرح ریسپانسیو از گوشی بیرون می‌زد و صفحه
+		// بریده/جابه‌جا دیده می‌شد. با غیرفعال کردنشان، عرض صفحه دقیقاً
+		// اندازه گوشی می‌شود.
+		settings.setLoadWithOverviewMode(false);
+		settings.setUseWideViewPort(false);
+
+		// بزرگ‌نمایی متن سیستم نباید طرح را بشکند.
+		try {
+			settings.setTextZoom(100);
+		} catch (Throwable ignored) {
+			// روی نسخه‌های قدیمی بی‌اثر است.
+		}
 		settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
 
 		// نشانه‌گذاری تا خود اپ بداند داخل APK اجرا می‌شود.
-		settings.setUserAgentString(settings.getUserAgentString() + " SitebanApp/2.4.1");
+		settings.setUserAgentString(settings.getUserAgentString() + " SitebanApp/2.5.0");
 
 		// پل بومی برای اثر انگشت/چهره (WebView خودش WebAuthn ندارد).
 		webView.addJavascriptInterface(new NativeBridge(), "SitebanNative");
@@ -137,8 +160,18 @@ public class MainActivity extends Activity {
 
 					if (target != null && (target.startsWith("https://") || target.startsWith("http://"))) {
 						Uri parsed = Uri.parse(target);
-						inAppOrigin = parsed.getScheme() + "://" + parsed.getHost();
-						view.loadUrl(target);
+						String origin = parsed.getScheme() + "://" + parsed.getHost();
+
+						// فقط سایت متصل و فقط روی https داخل اپ باز می‌شود؛
+						// بقیه لینک‌ها در مرورگر باز می‌شوند.
+						if ("https".equals(parsed.getScheme()) && isAllowedOrigin(origin)) {
+							inAppOrigin = origin;
+							view.loadUrl(target);
+							return true;
+						}
+
+						openExternal(parsed);
+						return true;
 					}
 
 					return true;
@@ -156,11 +189,7 @@ public class MainActivity extends Activity {
 				}
 
 				// لینک‌های بیرونی در مرورگر باز شوند.
-				try {
-					startActivity(new Intent(Intent.ACTION_VIEW, uri));
-				} catch (ActivityNotFoundException error) {
-					Toast.makeText(MainActivity.this, "برنامه‌ای برای باز کردن این لینک پیدا نشد.", Toast.LENGTH_SHORT).show();
-				}
+				openExternal(uri);
 
 				return true;
 			}
@@ -196,10 +225,43 @@ public class MainActivity extends Activity {
 			}
 		});
 
+		allowedOrigin = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_ORIGIN, null);
+
 		if (savedInstanceState == null) {
 			webView.loadUrl(APP_ORIGIN + "/index.html");
 		} else {
 			webView.restoreState(savedInstanceState);
+		}
+	}
+
+	/**
+	 * آیا این مبدأ همان سایت متصل است.
+	 *
+	 * @param origin مبدأ به شکل https://example.com
+	 * @return درست اگر مجاز باشد.
+	 */
+	private boolean isAllowedOrigin(String origin) {
+		if (origin == null || APP_ORIGIN.equals(origin)) {
+			return true;
+		}
+
+		if (allowedOrigin == null || allowedOrigin.isEmpty()) {
+			return false;
+		}
+
+		return allowedOrigin.equalsIgnoreCase(origin) || inAppOrigin != null && inAppOrigin.equalsIgnoreCase(origin);
+	}
+
+	/**
+	 * باز کردن لینک در مرورگر پیش‌فرض.
+	 *
+	 * @param uri آدرس.
+	 */
+	private void openExternal(Uri uri) {
+		try {
+			startActivity(new Intent(Intent.ACTION_VIEW, uri));
+		} catch (ActivityNotFoundException error) {
+			Toast.makeText(MainActivity.this, "برنامه‌ای برای باز کردن این لینک پیدا نشد.", Toast.LENGTH_SHORT).show();
 		}
 	}
 
@@ -337,6 +399,35 @@ public class MainActivity extends Activity {
 	public class NativeBridge {
 
 		/**
+		 * ثبت مبدأ سایت متصل.
+		 *
+		 * اپ در شروع کار آدرس سایت را می‌فرستد؛ از آن به بعد فقط همین دامنه
+		 * داخل برنامه باز می‌شود و بقیه لینک‌ها به مرورگر می‌روند.
+		 *
+		 * @param url آدرس کامل سایت.
+		 */
+		@JavascriptInterface
+		public void setOrigin(String url) {
+			if (url == null) {
+				return;
+			}
+
+			try {
+				Uri parsed = Uri.parse(url);
+				String origin = parsed.getScheme() + "://" + parsed.getHost();
+
+				if (!"https".equals(parsed.getScheme()) || parsed.getHost() == null) {
+					return;
+				}
+
+				allowedOrigin = origin;
+				getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_ORIGIN, origin).apply();
+			} catch (Exception error) {
+				// نادیده؛ فقط محدودیت اضافه نمی‌شود.
+			}
+		}
+
+		/**
 		 * آیا اثر انگشت/چهره در دسترس است.
 		 *
 		 * @return "1" یا "0".
@@ -380,7 +471,7 @@ public class MainActivity extends Activity {
 		 */
 		@JavascriptInterface
 		public String version() {
-			return "2.4.1";
+			return "2.5.0";
 		}
 	}
 

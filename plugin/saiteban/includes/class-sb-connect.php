@@ -282,6 +282,11 @@ class SB_Connect {
 		// کش سایت نباید این لینک یک‌بارمصرف را نگه دارد.
 		nocache_headers();
 		header( 'Cache-Control: no-store, no-cache, must-revalidate, max-age=0' );
+		// نشانی ورود نباید از طریق Referer به سایت دیگری درز کند
+		// (وگرنه هر اسکریپتی که روی صفحه باشد می‌تواند همان نشست را بگیرد).
+		header( 'Referrer-Policy: no-referrer' );
+		header( 'X-Robots-Tag: noindex, nofollow' );
+		header( 'X-Content-Type-Options: nosniff' );
 
 		$token = sanitize_text_field( wp_unslash( $_GET['saiteban_login'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 

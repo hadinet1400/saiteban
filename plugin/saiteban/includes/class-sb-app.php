@@ -212,6 +212,72 @@ class SB_App {
 	}
 
 	/**
+	 * ارسال فایل با پشتیبانی از Range (دانلود ادامه‌دار).
+	 *
+	 * @param string $file مسیر فایل.
+	 * @return bool درست اگر پاسخ ارسال شد.
+	 */
+	private static function stream_range( $file ) {
+		$size  = (int) filesize( $file );
+		$start = 0;
+		$end   = $size - 1;
+
+		if ( empty( $_SERVER['HTTP_RANGE'] ) ) {
+			return false;
+		}
+
+		$range = sanitize_text_field( wp_unslash( $_SERVER['HTTP_RANGE'] ) );
+
+		if ( ! preg_match( '/^bytes=(\d*)-(\d*)$/', trim( $range ), $matches ) ) {
+			return false;
+		}
+
+		if ( '' !== $matches[1] ) {
+			$start = (int) $matches[1];
+			if ( '' !== $matches[2] ) {
+				$end = min( (int) $matches[2], $size - 1 );
+			}
+		} elseif ( '' !== $matches[2] ) {
+			// bytes=-500 یعنی ۵۰۰ بایت آخر.
+			$start = max( 0, $size - (int) $matches[2] );
+		}
+
+		if ( $start > $end || $start >= $size ) {
+			status_header( 416 );
+			header( 'Content-Range: bytes */' . $size );
+			exit;
+		}
+
+		status_header( 206 );
+		header( 'Content-Range: bytes ' . $start . '-' . $end . '/' . $size );
+		header( 'Content-Length: ' . ( $end - $start + 1 ) );
+
+		if ( self::is_head_request() ) {
+			exit;
+		}
+
+		$handle = fopen( $file, 'rb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+		if ( ! $handle ) {
+			return false;
+		}
+
+		fseek( $handle, $start );
+		$remaining = $end - $start + 1;
+
+		while ( $remaining > 0 && ! feof( $handle ) ) {
+			$chunk = fread( $handle, min( 65536, $remaining ) );
+			if ( false === $chunk ) {
+				break;
+			}
+			echo $chunk; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+			$remaining -= strlen( $chunk );
+		}
+
+		fclose( $handle );
+		return true;
+	}
+
+	/**
 	 * آیا درخواست HEAD است.
 	 *
 	 * @return bool
@@ -284,7 +350,12 @@ class SB_App {
 			// باید همیشه فایل تازه بگیرد (دلیل گیر کردن نصب، همین بود).
 			header( 'Cache-Control: no-store, no-cache, must-revalidate, max-age=0' );
 			header( 'Pragma: no-cache' );
-			header( 'Accept-Ranges: none' );
+			// دانلود ادامه‌دار (Range): روی اینترنت کند اگر اتصال قطع شود،
+			// مرورگر از همان‌جا ادامه می‌دهد و نصب گیر نمی‌کند.
+			header( 'Accept-Ranges: bytes' );
+			if ( self::stream_range( $file ) ) {
+				exit;
+			}
 		} else {
 			header( 'Content-Type: application/json; charset=utf-8' );
 			header( 'Cache-Control: no-cache, must-revalidate, max-age=0' );

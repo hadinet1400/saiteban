@@ -416,10 +416,16 @@ class SB_Auth {
 			return self::error( 'sb_bad_nonce', 'نانس نامعتبر است.', 401 );
 		}
 
-		// مسیر اعلامی خود کلاینت امضا می‌شود؛ چون نانس یک‌بارمصرف است،
-		// جابه‌جایی امضا روی مسیر دیگر ممکن نیست.
 		if ( 0 !== strpos( $route, '/' . SAITEBAN_REST_NS . '/' ) ) {
 			return self::error( 'sb_route_mismatch', 'مسیر امضاشده معتبر نیست.', 401 );
+		}
+
+		// مسیر امضاشده باید دقیقاً همان مسیری باشد که واقعاً اجرا می‌شود؛
+		// وگرنه امضای یک درخواست روی مسیر دیگری پذیرفته می‌شد.
+		$actual = (string) $request->get_route();
+
+		if ( '' !== $actual && trailingslashit( $actual ) !== trailingslashit( $route ) ) {
+			return self::error( 'sb_route_mismatch', 'مسیر امضاشده با درخواست هم‌خوان نیست.', 401 );
 		}
 
 		$nonce_key = 'sb_n_' . md5( $route . '|' . $nonce );
