@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: android-apk
@@ -205,3 +206,13 @@ jobs:
             if git push origin HEAD:main; then break; fi
             sleep 3
           done
+
+      - name: Refresh download page
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # پوش با توکن ربات خودش workflow دیگری را راه نمی‌اندازد؛
+          # پس انتشار Pages را دستی صدا می‌زنیم تا پوشه apk هم منتشر شود.
+          gh workflow run "Deploy App (PWA)" --ref main || true

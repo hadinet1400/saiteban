@@ -2,7 +2,7 @@ name: Deploy App (PWA)
 
 # اپ مستقل را در برنچ gh-pages منتشر می‌کند تا روی گوشی نصب شود
 # و بتواند به هر سایتی که افزونه سایت‌بان دارد وصل شود.
-# آدرس نهایی: https://<user>.github.io/saiteban/
+# آدرس نهایی: https://<user>.github.io/saiteban/ و .../apk/saiteban.apk
 on:
   push:
     branches: [main]
