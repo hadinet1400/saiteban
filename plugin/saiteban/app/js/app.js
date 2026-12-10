@@ -25,6 +25,26 @@
 		App.pages[name] = page;
 	};
 
+	/**
+	 * پنهان‌کردن قطعی صفحه شروع.
+	 * علاوه بر hidden، عنصر از DOM حذف می‌شود تا هیچ قاعده CSS
+	 * نتواند دوباره آن را نشان دهد.
+	 */
+	function hideBoot() {
+		var node = document.getElementById('boot');
+
+		if (!node) {
+			return;
+		}
+
+		node.hidden = true;
+		node.style.display = 'none';
+
+		if (node.parentNode) {
+			node.parentNode.removeChild(node);
+		}
+	}
+
 	/* ---------- مسیر ---------- */
 
 	function parseHash() {
@@ -278,9 +298,7 @@
 		var siteParam = hashRoute.query.get('site') || '';
 		var prefill = siteParam;
 
-		if (boot) {
-			boot.hidden = true;
-		}
+		hideBoot();
 
 		app.hidden = false;
 
@@ -545,9 +563,7 @@
 		var site = API.site || {};
 		var lock = Store.lock();
 
-		if (boot) {
-			boot.hidden = true;
-		}
+		hideBoot();
 
 		app.hidden = false;
 
@@ -691,9 +707,7 @@
 		var boot = document.getElementById('boot');
 		var site = API.site || {};
 
-		if (boot) {
-			boot.hidden = true;
-		}
+		hideBoot();
 
 		app.hidden = false;
 		app.innerHTML = '';
@@ -887,9 +901,7 @@
 		var boot = document.getElementById('boot');
 		var app = document.getElementById('app');
 
-		if (boot) {
-			boot.hidden = true;
-		}
+		hideBoot();
 
 		app.hidden = false;
 
@@ -1312,11 +1324,59 @@
 		enterApp();
 	}
 
+	/**
+	 * اگر راه‌اندازی اپ شکست خورد، صفحه شروع نباید روی صفحه بماند.
+	 * @param {string} message پیام.
+	 */
+	function showFatal(message) {
+		var app = document.getElementById('app');
+
+		hideBoot();
+
+		if (!app) {
+			return;
+		}
+
+		app.hidden = false;
+		app.innerHTML =
+			'<div class="auth-wrap">' +
+			'<div class="auth-logo">⚠️</div>' +
+			'<h1 class="auth-title">اپ اجرا نشد</h1>' +
+			'<p class="auth-sub">' + UI.esc(message || 'خطای نامشخص') + '</p>' +
+			'<button class="btn btn-primary btn-block" id="fatal-retry">تلاش دوباره</button>' +
+			'</div>';
+
+		var retry = document.getElementById('fatal-retry');
+
+		if (retry) {
+			retry.addEventListener('click', function () {
+				location.reload();
+			});
+		}
+	}
+
+	window.addEventListener('error', function (event) {
+		// فقط خطاهای پیش از آماده شدن اپ را نشان می‌دهیم.
+		if (!App.session && !API.site) {
+			showFatal(event && event.message ? event.message : 'خطا در بارگذاری');
+		}
+	});
+
 	global.App = App;
 
 	if (document.readyState === 'loading') {
-		document.addEventListener('DOMContentLoaded', boot);
+		document.addEventListener('DOMContentLoaded', function () {
+			try {
+				boot();
+			} catch (error) {
+				showFatal(error && error.message ? error.message : 'خطا در راه‌اندازی');
+			}
+		});
 	} else {
-		boot();
+		try {
+			boot();
+		} catch (error) {
+			showFatal(error && error.message ? error.message : 'خطا در راه‌اندازی');
+		}
 	}
 })(window);
