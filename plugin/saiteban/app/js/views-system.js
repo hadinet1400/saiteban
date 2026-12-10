@@ -55,8 +55,8 @@
 			((App.session.user.can || {}).admin ?
 				'<div class="card">' +
 				'<div class="card-title">پیشخوان وردپرس</div>' +
-				'<p class="tiny muted" style="margin-bottom:10px">بدون زدن نام کاربری و رمز وردپرس، با همین برنامه وارد پیشخوان می‌شوید. لینک ورود یک‌بارمصرف است و بعد از ۲ دقیقه باطل می‌شود.</p>' +
-				'<button class="btn btn-block" id="wp-admin">🗂 باز کردن پیشخوان وردپرس</button>' +
+				'<p class="tiny muted" style="margin-bottom:10px">بدون زدن نام کاربری و رمز وردپرس، با همین برنامه وارد پیشخوان می‌شوید. لینک ورود یک‌بارمصرف است و بعد از ۲ دقیقه یا اولین ورود باطل می‌شود.</p>' +
+				'<button class="btn btn-block" id="wp-admin">' + Icons.svg('globe', 18) + ' باز کردن پیشخوان وردپرس</button>' +
 				'</div>' : '') +
 
 			'<div class="card">' +
@@ -151,23 +151,8 @@
 				var adminBtn = root.querySelector('#wp-admin');
 
 				if (adminBtn) {
-					adminBtn.addEventListener('click', async function () {
-						adminBtn.disabled = true;
-						adminBtn.innerHTML = '<span class="spin"></span> در حال ورود…';
-
-						try {
-							var result = await API.post('/admin-login', {});
-
-							if (!result || !result.url) {
-								throw new Error('لینک ورود ساخته نشد.');
-							}
-
-							App.openUrl(result.url);
-						} catch (error) {
-							UI.toast(error.message || 'ورود به پیشخوان ممکن نشد.', 'err');
-							adminBtn.disabled = false;
-							adminBtn.innerHTML = '🗂 باز کردن پیشخوان وردپرس';
-						}
+					adminBtn.addEventListener('click', function () {
+						App.openWpAdmin(adminBtn);
 					});
 				}
 

@@ -301,6 +301,29 @@
 	 * در اپ اندروید همان WebView خودش باز می‌کند تا کاربر از برنامه بیرون نرود.
 	 * @param {string} url آدرس.
 	 */
+	/**
+	 * اعلام آدرس سایت متصل به APK.
+	 *
+	 * فقط همین دامنه بعد از این داخل اپ باز می‌شود و لینک‌های ناشناس به
+	 * مرورگر می‌روند؛ این‌طور هیچ صفحه‌ای بیرون از سایت کاربر به پل بومی
+	 * (اثر انگشت) دسترسی ندارد.
+	 */
+	App.syncOrigin = function () {
+		try {
+			if (!global.SitebanNative || typeof global.SitebanNative.setOrigin !== 'function') {
+				return;
+			}
+
+			var base = (API.site && API.site.base) || '';
+
+			if (base) {
+				global.SitebanNative.setOrigin(base);
+			}
+		} catch (error) {
+			// بی‌اثر است؛ فقط محدودیت اضافه نمی‌شود.
+		}
+	};
+
 	App.openUrl = function (url) {
 		var target = String(url || '').trim();
 
@@ -314,6 +337,63 @@
 		}
 
 		location.href = target;
+	};
+
+	/**
+	 * ورود یک‌کلیکی به پیشخوان وردپرس.
+	 *
+	 * افزونه یک لینک ورود یک‌بارمصرف دوساعته می‌سازد؛ کاربر بدون دانستن نام
+	 * کاربری و رمز وردپرس وارد پیشخوان می‌شود. لینک بعد از ورود باطل می‌شود.
+	 *
+	 * @param {HTMLElement} button دکمه‌ای که وضعیت انتظار رویش نشان داده می‌شود.
+	 * @returns {Promise<void>}
+	 */
+	App.openWpAdmin = async function (button) {
+		var label = button ? button.innerHTML : '';
+		var base = (API.site && API.site.base) || '';
+
+		if (button) {
+			button.disabled = true;
+			button.innerHTML = '<span class="spin"></span> در حال ساخت لینک ورود…';
+		}
+
+		try {
+			var result = await API.post('/admin-login', {});
+			var url = result && result.url;
+
+			if (!url) {
+				throw new Error('لینک ورود ساخته نشد. یک بار دیگر تلاش کنید.');
+			}
+
+			App.openUrl(url);
+		} catch (error) {
+			// اگر ساخت لینک ممکن نبود، مسیر جایگزین پیشنهاد می‌شود.
+			UI.sheet({
+				title: 'ورود به پیشخوان',
+				html: '<p class="small">' + UI.esc(error.message || 'ورود خودکار ممکن نشد.') + '</p>' +
+					'<p class="tiny muted">می‌توانید صفحه ورود وردپرس را باز کنید و با نام کاربری خودتان وارد شوید.</p>' +
+					'<div class="row" style="margin-top:14px;gap:8px">' +
+					'<button class="btn btn-block" data-go-login' + (base ? '' : ' disabled') + '>باز کردن صفحه ورود وردپرس</button>' +
+					'<button class="btn btn-ghost btn-block" data-close>بستن</button>' +
+					'</div>',
+				onMount: function (root, close) {
+					root.querySelector('[data-close]').addEventListener('click', close);
+
+					var go = root.querySelector('[data-go-login]');
+					if (base) {
+						go.addEventListener('click', function () {
+							close();
+							App.openUrl(base.replace(/\/$/, '') + '/wp-login.php');
+						});
+					}
+				}
+			});
+		} finally {
+			if (button) {
+				button.disabled = false;
+				button.innerHTML = label;
+			}
+		}
 	};
 
 	App.refresh = async function (silent) {
@@ -1228,6 +1308,8 @@
 
 		app.hidden = false;
 
+		App.syncOrigin();
+
 		try {
 			App.session = await API.get('/me');
 		} catch (error) {
@@ -1302,7 +1384,14 @@
 			'<span class="dot-sep"></span>' + Icons.svg('pulse', 13) + ' وردپرس ' + UI.esc(site.wp_version || '') + '</div>' +
 			'</div>' +
 			'<button class="dash-new" data-nav="content/new" aria-label="نوشته جدید">' + Icons.svg('plus', 22) + '</button>' +
-			'</section>';
+			'</section>' +
+
+			// ورود یک‌کلیکی به پیشخوان وردپرس؛ بدون نام کاربری و رمز وردپرس.
+			'<div class="quick-actions">' +
+			'<button class="quick-action" data-open-admin>' + Icons.svg('globe', 18) + '<span>پیشخوان وردپرس</span></button>' +
+			'<button class="quick-action" data-nav="content/new">' + Icons.svg('pen', 18) + '<span>نوشته جدید</span></button>' +
+			'<button class="quick-action" data-nav="media">' + Icons.svg('image', 18) + '<span>رسانه</span></button>' +
+			'</div>';
 
 		/* ---------- هشدارها ---------- */
 		if (counts.notifications_unread) {
@@ -1343,6 +1432,35 @@
 				'<span class="stat-label">' + UI.esc(item.label) + '</span>' +
 				'</button>';
 		}).join('') + '</section>';
+
+		/* ---------- همه بخش‌های سایت ---------- */
+		var sections = [
+			{ path: 'content', icon: 'pen', label: 'نوشته‌ها' },
+			{ path: 'content', icon: 'file', label: 'برگه‌ها', type: 'page' },
+			{ path: 'media', icon: 'image', label: 'رسانه' },
+			{ path: 'comments', icon: 'comment', label: 'دیدگاه‌ها' },
+			{ path: 'users', icon: 'users', label: 'کاربران' },
+			{ path: 'plugins', icon: 'puzzle', label: 'افزونه‌ها' },
+			{ path: 'site', icon: 'globe', label: 'سایت و قالب' },
+			{ path: 'site-settings', icon: 'gear', label: 'تنظیمات سایت' },
+			{ path: 'health', icon: 'pulse', label: 'سلامت و امنیت' }
+		];
+
+		if (typeof counts.products !== 'undefined') {
+			sections.splice(2, 0, { path: 'products', icon: 'box', label: 'محصولات' });
+			sections.splice(3, 0, { path: 'orders', icon: 'cart', label: 'سفارش‌ها' });
+		}
+
+		html += '<div class="card">' +
+			'<div class="card-title">' + Icons.svg('grid', 17) + ' همه بخش‌ها' +
+			'<span class="link" data-nav="more">بیشتر</span></div>' +
+			'<div class="section-grid">' + sections.map(function (item) {
+				return '<button class="section-tile" data-section="' + item.path + '"' +
+					(item.type ? ' data-section-type="' + item.type + '"' : '') + '>' +
+					'<span class="section-ico">' + Icons.svg(item.icon, 20) + '</span>' +
+					'<span>' + UI.esc(item.label) + '</span>' +
+					'</button>';
+			}).join('') + '</div></div>';
 
 		/* ---------- آمار بازدید ---------- */
 		if (visits && visits.available) {
@@ -1532,6 +1650,24 @@
 			title: 'خانه',
 			mount: function (root) {
 				root.addEventListener('click', function (event) {
+					var admin = event.target.closest('[data-open-admin]');
+
+					if (admin) {
+						App.openWpAdmin(admin);
+						return;
+					}
+
+					var section = event.target.closest('[data-section]');
+					if (section) {
+						var type = section.getAttribute('data-section-type');
+						if (type && window.__sbContentState) {
+							window.__sbContentState.type = type;
+							window.__sbContentState.page = 1;
+						}
+						App.go(section.getAttribute('data-section'));
+						return;
+					}
+
 					var nav = event.target.closest('[data-nav]');
 					if (nav) {
 						App.go(nav.getAttribute('data-nav'));
