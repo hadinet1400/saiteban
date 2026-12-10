@@ -18,6 +18,31 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Check WordPress API usage
+        run: |
+          # متدی که در وردپرس وجود ندارد یا protected است، در زمان اجرا سایت را
+          # با خطای کشنده می‌خواباند. این بررسی جلوی انتشار چنین نسخه‌ای را می‌گیرد.
+          python3 tools/check-wp-api.py --version 6.7
+
+      - name: Lint PHP
+        run: |
+          if ! command -v php >/dev/null 2>&1; then
+            echo "PHP روی runner نیست؛ بررسی نحوی رد شد."
+            exit 0
+          fi
+          fail=0
+          while IFS= read -r file; do
+            if ! php -l "$file" >/dev/null 2>&1; then
+              php -l "$file" || true
+              fail=1
+            fi
+          done < <(find plugin/saiteban -name '*.php')
+          if [ "$fail" -ne 0 ]; then
+            echo "خطای نحوی PHP پیدا شد."
+            exit 1
+          fi
+          echo "همه فایل‌های PHP سالم‌اند."
+
       - name: Read plugin version
         id: meta
         run: |

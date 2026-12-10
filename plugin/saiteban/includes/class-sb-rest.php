@@ -164,40 +164,95 @@ class SB_REST {
 	 */
 	public static function perm( $scope = 'read', $module = '' ) {
 		return static function ( $request ) use ( $scope, $module ) {
-			$device = SB_Auth::authenticate( $request );
+			try {
+				return self::check_access( $request, $scope, $module );
+			} catch ( Throwable $error ) {
+				// خطای برنامه‌نویسی نباید به صفحه سفید ۵۰۰ تبدیل شود.
+				SB_Safe::record( 'permission', $error );
 
-			if ( is_wp_error( $device ) ) {
-				return $device;
+				return SB_Auth::error(
+					'sb_internal',
+					'خطای داخلی افزونه: ' . $error->getMessage(),
+					500
+				);
 			}
-
-			$allowed = SB_Auth::require_scope( $device, $scope );
-			if ( is_wp_error( $allowed ) ) {
-				return $allowed;
-			}
-
-			if ( '' !== $module && ! SB_Settings::module_enabled( $module ) ) {
-				return SB_Auth::error( 'sb_module_disabled', 'این بخش در تنظیمات افزونه غیرفعال است.', 403 );
-			}
-
-			// لایسنس: فقط وقتی سخت‌گیری روشن است و حالت نمایشی خاموش.
-			// مسیرهای لایسنس، تنظیمات و دستگاه‌ها همیشه باز می‌مانند تا راه رهایی وجود داشته باشد.
-			$route = (string) $request->get_route();
-			$exempt = (
-				false !== strpos( $route, '/license/' )
-				|| false !== strpos( $route, '/config' )
-				|| false !== strpos( $route, '/devices' )
-				|| false !== strpos( $route, '/admin-login' )
-			);
-
-			if ( 'read' !== $scope && ! $exempt && SB_License::is_blocking() ) {
-				return SB_Auth::error( 'sb_license_required', 'برای تغییر سایت، لایسنس را فعال کنید یا حالت نمایشی را روشن بگذارید.', 402 );
-			}
-
-			SB_Activity::set_device( $device );
-			$request->set_attribute( 'sb_device', $device );
-
-			return true;
 		};
+	}
+
+	/**
+	 * بررسی دسترسی برای یک درخواست.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @param string          $scope   سطح لازم.
+	 * @param string          $module  ماژول لازم.
+	 * @return true|WP_Error
+	 */
+	private static function check_access( $request, $scope, $module ) {
+		$device = SB_Auth::authenticate( $request );
+
+		if ( is_wp_error( $device ) ) {
+			return $device;
+		}
+
+		$allowed = SB_Auth::require_scope( $device, $scope );
+		if ( is_wp_error( $allowed ) ) {
+			return $allowed;
+		}
+
+		if ( '' !== $module && ! SB_Settings::module_enabled( $module ) ) {
+			return SB_Auth::error( 'sb_module_disabled', 'این بخش در تنظیمات افزونه غیرفعال است.', 403 );
+		}
+
+		// لایسنس: فقط وقتی سخت‌گیری روشن است و حالت نمایشی خاموش.
+		// مسیرهای لایسنس، تنظیمات و دستگاه‌ها همیشه باز می‌مانند تا راه رهایی وجود داشته باشد.
+		$route = (string) $request->get_route();
+		$exempt = (
+			false !== strpos( $route, '/license/' )
+			|| false !== strpos( $route, '/config' )
+			|| false !== strpos( $route, '/devices' )
+			|| false !== strpos( $route, '/admin-login' )
+		);
+
+		if ( 'read' !== $scope && ! $exempt && SB_License::is_blocking() ) {
+			return SB_Auth::error( 'sb_license_required', 'برای تغییر سایت، لایسنس را فعال کنید یا حالت نمایشی را روشن بگذارید.', 402 );
+		}
+
+		SB_Activity::set_device( $device );
+		self::remember_device( $request, $device );
+
+		return true;
+	}
+
+	/**
+	 * دستگاه جاری درخواست (نگهداری سمت PHP).
+	 *
+	 * WP_REST_Request متد set_attribute ندارد؛ فقط get_attributes و
+	 * set_attributes دارد. برای همین دستگاه را هم در ویژگی‌های درخواست
+	 * و هم در یک متغیر استاتیک نگه می‌داریم. متغیر استاتیک پشتیبان است:
+	 * بعضی افزونه‌ها ویژگی‌های درخواست را بازنویسی می‌کنند.
+	 *
+	 * @var array
+	 */
+	private static $current_device = array();
+
+	/**
+	 * ثبت دستگاه روی درخواست.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @param array           $device  دستگاه.
+	 */
+	public static function remember_device( $request, $device ) {
+		self::$current_device = is_array( $device ) ? $device : array();
+
+		if ( ! is_object( $request ) || ! method_exists( $request, 'set_attributes' ) ) {
+			return;
+		}
+
+		$attributes = method_exists( $request, 'get_attributes' ) ? $request->get_attributes() : array();
+		$attributes = is_array( $attributes ) ? $attributes : array();
+		$attributes['sb_device'] = self::$current_device;
+
+		$request->set_attributes( $attributes );
 	}
 
 	/**
@@ -207,7 +262,17 @@ class SB_REST {
 	 * @return array
 	 */
 	public static function device( $request ) {
-		$device = $request->get_attribute( 'sb_device' );
+		$device = array();
+
+		if ( is_object( $request ) && method_exists( $request, 'get_attributes' ) ) {
+			$attributes = $request->get_attributes();
+			$device     = ( is_array( $attributes ) && isset( $attributes['sb_device'] ) ) ? $attributes['sb_device'] : array();
+		}
+
+		if ( ! is_array( $device ) || empty( $device ) ) {
+			$device = self::$current_device;
+		}
+
 		return is_array( $device ) ? $device : array();
 	}
 

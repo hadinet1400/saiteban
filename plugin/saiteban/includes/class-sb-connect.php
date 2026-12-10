@@ -201,13 +201,17 @@ class SB_Connect {
 					$request->set_file_params( $files );
 				}
 				$request->set_body_params( wp_unslash( $_POST ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
-			} elseif ( '' !== $body && ( false !== strpos( $content_type, 'application/json' ) || false !== strpos( $content_type, 'text/plain' ) || '' === $content_type ) ) {
-				// text/plain هم پذیرفته می‌شود: درخواست «ساده» است و preflight ندارد.
-				$request->set_body( $body );
-				$request->parse_json_params();
 			} elseif ( '' !== $body ) {
 				$request->set_body( $body );
-				$request->parse_json_params();
+
+				// parse_json_params() در وردپرس protected است و از بیرون قابل صدا زدن نیست.
+				// بدنه را خودمان رمزگشایی می‌کنیم؛ این کار text/plain را هم پوشش می‌دهد
+				// (text/plain درخواست را «ساده» نگه می‌دارد و preflight ندارد).
+				$decoded = json_decode( $body, true );
+
+				if ( is_array( $decoded ) ) {
+					$request->set_body_params( $decoded );
+				}
 			} elseif ( false !== strpos( $content_type, 'application/x-www-form-urlencoded' ) ) {
 				$request->set_body_params( wp_unslash( $_POST ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
 			}

@@ -194,6 +194,23 @@ class SB_Admin {
 	}
 
 	/**
+	 * کوتاه‌کردن متن بدون وابستگی به mbstring.
+	 *
+	 * @param string $text  متن.
+	 * @param int    $limit طول.
+	 * @return string
+	 */
+	private static function clip( $text, $limit = 120 ) {
+		$text = (string) $text;
+
+		if ( function_exists( 'mb_substr' ) ) {
+			return mb_substr( $text, 0, $limit );
+		}
+
+		return substr( $text, 0, $limit );
+	}
+
+	/**
 	 * بستن نشست‌های تکراری که هیچ‌وقت استفاده نشده‌اند.
 	 *
 	 * وقتی اتصال بارها تکرار می‌شود، چند ردیف با همان گوشی ساخته می‌شود.
@@ -319,7 +336,7 @@ class SB_Admin {
 			$detail = 'کد پاسخ ' . $code;
 
 			if ( is_array( $body ) && ! empty( $body['message'] ) ) {
-				$detail .= ' — ' . mb_substr( (string) $body['message'], 0, 120 );
+				$detail .= ' — ' . self::clip( (string) $body['message'], 120 );
 			} elseif ( ! is_array( $body ) ) {
 				$detail .= ' — پاسخ JSON نبود (احتمالاً صفحه HTML فایروال یا پلاگین امنیتی)';
 			}
