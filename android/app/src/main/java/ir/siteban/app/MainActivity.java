@@ -68,7 +68,7 @@ public class MainActivity extends Activity {
 		settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
 
 		// نشانه‌گذاری تا خود اپ بداند داخل APK اجرا می‌شود.
-		settings.setUserAgentString(settings.getUserAgentString() + " SitebanApp/1.3.0");
+		settings.setUserAgentString(settings.getUserAgentString() + " SitebanApp/1.3.1");
 
 		webView.setBackgroundColor(0xFF0F172A);
 		webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
