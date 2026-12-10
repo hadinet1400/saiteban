@@ -86,6 +86,24 @@ class SB_Content {
 	}
 
 	/**
+	 * فیلدهای سفارشی همین سایت برای یک نوع محتوا.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response
+	 */
+	public static function fields( $request ) {
+		$type  = self::safe_type( (string) $request->get_param( 'type' ) );
+		$fresh = filter_var( $request->get_param( 'fresh' ), FILTER_VALIDATE_BOOLEAN );
+
+		return rest_ensure_response(
+			array(
+				'type'   => $type,
+				'fields' => SB_Fields::for_type( $type, $fresh ),
+			)
+		);
+	}
+
+	/**
 	 * انواع محتوای قابل مدیریت در اپ.
 	 *
 	 * @param WP_REST_Request $request درخواست.
@@ -155,7 +173,11 @@ class SB_Content {
 			return SB_Auth::error( 'sb_forbidden', 'اجازه مشاهده این نوشته را ندارید.', 403 );
 		}
 
-		return rest_ensure_response( self::shape( $post, true ) );
+		$payload = self::shape( $post, true );
+		$payload['fields'] = SB_Fields::values( $post->ID, $post->post_type );
+		$payload['field_schema'] = SB_Fields::for_type( $post->post_type );
+
+		return rest_ensure_response( $payload );
 	}
 
 	/**
@@ -182,6 +204,8 @@ class SB_Content {
 		}
 
 		self::apply_terms( $post_id, $request );
+		SB_Fields::save( $post_id, $request->get_param( 'fields' ), $type );
+		SB_Fields::flush();
 
 		SB_Activity::log( 'post_created', $type, $post_id, sprintf( 'نوشته «%s» ایجاد شد', get_the_title( $post_id ) ) );
 
@@ -216,6 +240,8 @@ class SB_Content {
 		}
 
 		self::apply_terms( $post_id, $request );
+		SB_Fields::save( $post_id, $request->get_param( 'fields' ), $post->post_type );
+		SB_Fields::flush();
 
 		SB_Activity::log( 'post_updated', $post->post_type, $post_id, sprintf( 'نوشته «%s» ویرایش شد', get_the_title( $post_id ) ) );
 

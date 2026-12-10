@@ -64,6 +64,10 @@
 
 		var html =
 			'<div class="content-hero">' +
+			'<div class="content-top">' +
+			'<button class="btn btn-primary btn-sm" id="new-post-top">' + Icons.svg('plus', 16) + ' ' + (isPage ? 'برگه جدید' : 'نوشته جدید') + '</button>' +
+			'<span class="tiny muted">' + UI.num(data.total || 0) + ' مورد</span>' +
+			'</div>' +
 			'<div class="seg seg-block">' + typeList.map(function (item) {
 				return '<button data-type="' + UI.esc(item.slug) + '" class="' + (contentState.type === item.slug ? 'active' : '') + '">' +
 					Icons.svg(typeIcons[item.slug] || 'video', 16) + ' ' + UI.esc(item.name) +
@@ -126,8 +130,7 @@
 					'</div>';
 			}
 
-			html += '<button class="btn btn-primary btn-block" id="new-post" style="margin-top:14px">' +
-				Icons.svg('plus', 18) + ' ' + (isPage ? 'برگه جدید' : 'نوشته جدید') + '</button>';
+
 		}
 
 		return {
@@ -173,12 +176,15 @@
 					});
 				});
 
-				var newButton = root.querySelector('#new-post');
-				if (newButton) {
-					newButton.addEventListener('click', function () {
-						App.go('content/new');
-					});
-				}
+				['#new-post', '#new-post-top'].forEach(function (selector) {
+					var node = root.querySelector(selector);
+
+					if (node) {
+						node.addEventListener('click', function () {
+							App.go('content/new');
+						});
+					}
+				});
 			}
 		};
 	});

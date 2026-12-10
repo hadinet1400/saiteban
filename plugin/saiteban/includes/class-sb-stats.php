@@ -507,5 +507,9 @@ class SB_Stats {
 	public static function flush() {
 		delete_transient( self::CACHE_KEY );
 		delete_transient( 'sb_site_profile' );
+
+		if ( class_exists( 'SB_Fields' ) ) {
+			SB_Fields::flush();
+		}
 	}
 }

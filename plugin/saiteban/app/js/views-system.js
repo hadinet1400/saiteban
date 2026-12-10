@@ -633,7 +633,25 @@
 
 	App.register('settings', async function () {
 		var config = await API.get('/config');
-		var canAdmin = App.session.device.scope === 'admin' && App.session.user.can.admin;
+
+		// اگر سرور فیلدی را نفرستد، صفحه نباید با خطا بسته شود.
+		config = config || {};
+		config.modules = config.modules || {};
+		config.telegram = config.telegram || {};
+		config.telegram.events = config.telegram.events || [];
+		config.license = config.license || {};
+		config.events = config.events || [];
+		config.quiet_hours = config.quiet_hours || {};
+		config.login_guard = config.login_guard || {};
+		config.license_toggle = config.license_toggle || {};
+		config.allowed_roles = config.allowed_roles || [];
+		config.cors_origins = config.cors_origins || [];
+
+		var session = App.session || {};
+		var canAdmin = !!(
+			session.device && session.device.scope === 'admin' &&
+			session.user && session.user.can && session.user.can.admin
+		);
 
 		var moduleLabels = {
 			content: 'محتوا',
@@ -646,8 +664,8 @@
 			site: 'سایت و قالب'
 		};
 
-		var events = config.events || [];
-		var selectedEvents = config.telegram.events || [];
+		var events = config.events;
+		var selectedEvents = config.telegram.events;
 
 		var themes = [
 			{ slug: 'auto', label: 'خودکار', sub: 'مطابق گوشی' },

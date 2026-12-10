@@ -108,100 +108,131 @@
 		return Math.max(1, Math.round(wordCount(text) / 200));
 	}
 
-	/* ---------- فیلدهای هر نوع سایت ---------- */
+	/* ---------- فیلدهای سفارشی سایت ---------- */
 
 	/**
-	 * تعریف فیلدهای ممکن. کلید هر فیلد با نام متا در سرور یکی است.
+	 * فیلدهای اضافه‌ای که خود سایت/افزونه‌ها روی نوشته‌ها می‌گذارند
+	 * (ACF، CMB2، register_post_meta و متاهای واقعی دیتابیس).
+	 * از API گرفته می‌شود، نه از فهرست ثابت اپ.
 	 */
-	var FIELD_DEFS = {
-		excerpt:  { label: 'لید / خلاصه', type: 'textarea', key: 'post-excerpt', placeholder: 'یک یا دو جمله که در فهرست و شبکه‌های اجتماعی دیده می‌شود', wide: true },
-		year:     { label: 'سال ساخت / رویداد', type: 'text', key: 'meta-year', meta: 'sb_year', placeholder: '۱۴۰۳' },
-		genre:    { label: 'ژانر / موضوع', type: 'text', key: 'meta-genre', meta: 'sb_genre', placeholder: 'اکشن، درام، خبری…' },
-		rating:   { label: 'امتیاز (۰ تا ۱۰)', type: 'text', key: 'meta-rating', meta: 'sb_rating', placeholder: '۸.۵' },
-		duration: { label: 'مدت زمان', type: 'text', key: 'meta-duration', meta: 'sb_duration', placeholder: '۱ ساعت و ۴۵ دقیقه' },
-		quality:  { label: 'کیفیت', type: 'text', key: 'meta-quality', meta: 'sb_quality', placeholder: '1080p / BluRay' },
-		source:   { label: 'لینک تماشا / منبع', type: 'text', key: 'meta-source', meta: 'sb_source', placeholder: 'https://', ltr: true },
-		subtitle: { label: 'زیرنویس / نسخه', type: 'text', key: 'meta-subtitle', meta: 'sb_subtitle', placeholder: 'دوبله فارسی' },
-		lead:     { label: 'لید خبر', type: 'textarea', key: 'meta-lead', meta: 'sb_lead', placeholder: 'خلاصه خبر در دو خط', wide: true },
-		location: { label: 'مکان رویداد', type: 'text', key: 'meta-location', meta: 'sb_location', placeholder: 'تهران' },
-		breaking: { label: 'خبر فوری', type: 'toggle', key: 'meta-breaking', meta: 'sb_breaking' },
-		brand:    { label: 'برند', type: 'text', key: 'meta-brand', meta: 'sb_brand', placeholder: 'نام برند' }
-	};
+	var SITE_FIELDS = [];
+	var siteFieldsSource = '';
 
 	/**
-	 * مشخصات سایت؛ از پاسخ افزونه گرفته می‌شود.
-	 * اگر نبود، حالت معمولی تا هیچ صفحه‌ای خالی نماند.
+	 * تبدیل تعریف فیلد سرور به HTML فرم.
 	 *
-	 * @returns {object}
+	 * @param {object} field تعریف.
+	 * @param {string} value مقدار.
+	 * @returns {string}
 	 */
-	function currentProfile() {
-		var session = (global.App && global.App.session) || {};
-		var profile = session.profile || (global.App && global.App.dashboard && global.App.dashboard.profile) || {};
+	function renderField(field, value) {
+		var id = 'cf-' + String(field.key).replace(/[^a-zA-Z0-9_-]/g, '-');
+		var label = field.label || field.key;
+		var input;
 
-		if (!profile || !profile.kind) {
-			return { kind: 'blog', label: 'جزئیات بیشتر', fields: ['excerpt'] };
+		switch (field.type) {
+			case 'textarea':
+				input = '<textarea class="textarea" id="' + id + '" data-field="' + esc(field.key) +
+					'" style="min-height:90px">' + esc(value) + '</textarea>';
+				break;
+
+			case 'toggle':
+				return '<label class="switch-row"><input type="checkbox" id="' + id + '" data-field="' + esc(field.key) + '"' +
+					(value === '1' || value === 'true' ? ' checked' : '') + ' /><span>' + esc(label) + '</span></label>';
+
+			case 'number':
+				input = '<input class="input" id="' + id + '" data-field="' + esc(field.key) + '" inputmode="decimal" dir="ltr" value="' +
+					esc(value) + '" />';
+				break;
+
+			case 'url':
+				input = '<input class="input" id="' + id + '" data-field="' + esc(field.key) + '" dir="ltr" placeholder="https://" value="' +
+					esc(value) + '" />';
+				break;
+
+			case 'date':
+				input = '<input class="input" id="' + id + '" data-field="' + esc(field.key) + '" dir="ltr" placeholder="YYYY-MM-DD" value="' +
+					esc(value) + '" />';
+				break;
+
+			case 'select':
+				input = '<select class="select" id="' + id + '" data-field="' + esc(field.key) + '">' +
+					'<option value="">— انتخاب کنید —</option>' +
+					(field.options || []).map(function (option) {
+						return '<option value="' + esc(option.value) + '"' +
+							(option.value === value ? ' selected' : '') + '>' + esc(option.label) + '</option>';
+					}).join('') + '</select>';
+				break;
+
+			case 'list':
+				input = '<input class="input" id="' + id + '" data-field="' + esc(field.key) + '" placeholder="با ویرگول جدا کنید" value="' +
+					esc(value) + '" />';
+				break;
+
+			default:
+				input = '<input class="input" id="' + id + '" data-field="' + esc(field.key) + '" value="' + esc(value) + '" />';
 		}
 
-		if (!Array.isArray(profile.fields) || !profile.fields.length) {
-			profile.fields = ['excerpt'];
-		}
-
-		return profile;
+		return '<div class="field"><label>' + esc(label) + '</label>' + input + '</div>';
 	}
 
 	/**
-	 * ساخت HTML فیلدهای تخصصی بر اساس نوع سایت.
+	 * ساخت بخش فیلدهای سایت، گروه‌بندی‌شده.
 	 *
-	 * @param {object} profile مشخصات سایت.
-	 * @param {object} meta    متای ذخیره‌شده.
+	 * @param {Array} fields تعریف‌ها.
+	 * @param {object} values مقادیر.
 	 * @returns {string}
 	 */
-	function buildExtraFields(profile, meta) {
-		var fields = (profile.fields || []).filter(function (name) {
-			return FIELD_DEFS[name];
-		});
-
-		var wide = [];
-		var narrow = [];
-
-		fields.forEach(function (name) {
-			var def = FIELD_DEFS[name];
-			var value = def.key === 'excerpt' ? (meta.__excerpt || '') : (meta[def.meta] || '');
-
-			if (def.key === 'excerpt') {
-				value   = meta.__excerpt || '';
-			}
-
-			var input;
-
-			if (def.type === 'textarea') {
-				input = '<textarea class="textarea" id="' + def.key + '" style="min-height:90px" placeholder="' +
-					esc(def.placeholder || '') + '">' + esc(value) + '</textarea>';
-			} else if (def.type === 'toggle') {
-				input = '<label class="switch-row"><input type="checkbox" id="' + def.key + '"' +
-					(value === '1' || value === true ? ' checked' : '') + ' /><span>' + esc(def.label) + '</span></label>';
-			} else {
-				input = '<input class="input" id="' + def.key + '"' + (def.ltr ? ' dir="ltr"' : '') +
-					' placeholder="' + esc(def.placeholder || '') + '" value="' + esc(value) + '" />';
-			}
-
-			var html = def.type === 'toggle' ? input : '<div class="field"><label>' + esc(def.label) + '</label>' + input + '</div>';
-
-			if (def.wide || def.type === 'textarea') {
-				wide.push(html);
-			} else {
-				narrow.push(html);
-			}
-		});
-
-		var out = wide.join('');
-
-		// فیلدهای کوتاه دوتایی کنار هم می‌نشینند.
-		for (var i = 0; i < narrow.length; i += 2) {
-			out += '<div class="grid-2">' + narrow[i] + (narrow[i + 1] || '') + '</div>';
+	function buildSiteFields(fields, values) {
+		if (!fields || !fields.length) {
+			return '';
 		}
 
-		return out || '<p class="tiny muted">برای این نوع سایت فیلد اضافه‌ای تعریف نشده است.</p>';
+		var groups = {};
+
+		fields.forEach(function (field) {
+			var group = field.group || 'فیلدهای سایت';
+
+			if (!groups[group]) {
+				groups[group] = [];
+			}
+
+			groups[group].push(field);
+		});
+
+		return Object.keys(groups).map(function (group) {
+			var items = groups[group];
+			var html = '';
+
+			// فیلدهای کوتاه دوتایی کنار هم.
+			var short = [];
+
+			items.forEach(function (field) {
+				var value = values[field.key] !== undefined ? values[field.key] : '';
+				var rendered = renderField(field, value);
+				var isWide = field.type === 'textarea' || field.type === 'toggle' ||
+					label_length(field.label) > 18;
+
+				if (isWide) {
+					html += rendered;
+				} else {
+					short.push(rendered);
+				}
+			});
+
+			for (var i = 0; i < short.length; i += 2) {
+				html += '<div class="grid-2">' + short[i] + (short[i + 1] || '') + '</div>';
+			}
+
+			return '<div class="field-group">' +
+				'<div class="field-group-title">' + esc(group) +
+				'<span class="tiny muted">' + UI.num(items.length) + '</span></div>' +
+				html + '</div>';
+		}).join('');
+	}
+
+	function label_length(text) {
+		return String(text || '').length;
 	}
 
 	/* ---------- ویرایشگر ---------- */
@@ -253,13 +284,21 @@
 		var meta = post.meta || {};
 		meta.__excerpt = post.excerpt_raw || '';
 
-		// فیلدها از ساختار خود سایت می‌آید: فیلم ژانر دارد، خبر مکان و خبر فوری.
-		var profile = currentProfile();
-		if (isPage) {
-			profile = { kind: 'page', label: 'جزئیات بیشتر', fields: ['excerpt'] };
+		// فیلدها از خود سایت: ACF، CMB2، register_post_meta و متاهای واقعی.
+		SITE_FIELDS = Array.isArray(post.field_schema) ? post.field_schema : [];
+
+		if (!SITE_FIELDS.length) {
+			try {
+				var schema = await API.get('/fields', { type: post.type || 'post' });
+				SITE_FIELDS = Array.isArray(schema.fields) ? schema.fields : [];
+			} catch (error) {
+				SITE_FIELDS = [];
+			}
 		}
 
-		var extraOpen = (profile.kind !== 'blog' && profile.kind !== 'page') || Object.keys(meta).length > 1;
+		var excerptOpen = Boolean(post.excerpt_raw) || SITE_FIELDS.length === 0;
+
+		var extraOpen = SITE_FIELDS.length > 0 && SITE_FIELDS.length <= 12;
 
 		var selectedCats = (post.categories || []).map(function (item) {
 			return item.id;
@@ -359,12 +398,22 @@
 
 			/* --- فیلدهای تخصصی: از خود سایت خوانده می‌شود --- */
 			'<div class="card">' +
-			'<div class="card-title">' + Icons.svg('sparkle', 18) + ' ' + esc(profile.label || 'جزئیات بیشتر') +
+			'<div class="card-title">' + Icons.svg('sparkle', 18) + ' فیلدهای این سایت' +
 			'<span class="link" id="toggle-extra">' + (extraOpen ? 'بستن' : 'نمایش') + '</span></div>' +
-			'<div class="profile-note tiny muted">فیلدها بر اساس ساختار همین سایت نمایش داده می‌شوند' +
-			(profile.kind && profile.kind !== 'blog' ? ' (' + esc(profile.label) + ')' : '') + '.</div>' +
+			'<div class="profile-note tiny muted">' +
+			(SITE_FIELDS.length
+				? 'این فیلدها از خود سایت خوانده شده‌اند؛ همان‌هایی که در پیشخوان وردپرس پر می‌کنید.'
+				: 'فیلد سفارشی روی این سایت پیدا نشد. اگر از ACF یا فیلد سفارشی استفاده می‌کنید، بعد از ذخیره یک نوشته دوباره امتحان کنید.') +
+			'</div>' +
 			'<div id="extra-fields" class="' + (extraOpen ? '' : 'hidden') + '">' +
-			buildExtraFields(profile, meta, post) +
+			buildSiteFields(SITE_FIELDS, post.fields || {}) +
+			'</div>' +
+			'</div>' +
+			'<div class="card">' +
+			'<div class="card-title">' + Icons.svg('file', 18) + ' خلاصه' +
+			'<span class="link" id="toggle-excerpt">' + (excerptOpen ? 'بستن' : 'نمایش') + '</span></div>' +
+			'<div id="excerpt-fields" class="' + (excerptOpen ? '' : 'hidden') + '">' +
+			'<div class="field"><label>لید / خلاصه</label><textarea class="textarea" id="post-excerpt" style="min-height:90px" placeholder="یک یا دو جمله که در فهرست و شبکه‌های اجتماعی دیده می‌شود">' + esc(post.excerpt_raw || '') + '</textarea></div>' +
 			'</div>' +
 			'</div>' +
 
@@ -690,26 +739,30 @@
 					extraToggle.textContent = open ? 'بستن' : 'نمایش';
 				});
 
+				var excerptToggle = root.querySelector('#toggle-excerpt');
+				var excerptFields = root.querySelector('#excerpt-fields');
+
+				if (excerptToggle && excerptFields) {
+					excerptToggle.addEventListener('click', function () {
+						var open = excerptFields.classList.toggle('hidden') === false;
+						excerptToggle.textContent = open ? 'بستن' : 'نمایش';
+					});
+				}
+
 				/* --- جمع‌آوری داده --- */
 				function collect() {
 					var value = bodyInput.value;
-					var extra = {};
+					var fields = {};
 
-					// فقط فیلدهایی که برای این نوع سایت نمایش داده شده‌اند خوانده می‌شوند.
-					Object.keys(FIELD_DEFS).forEach(function (name) {
-						var def = FIELD_DEFS[name];
+					// همه فیلدهای سایت، همان‌طور که در فرم نمایش داده شده‌اند.
+					root.querySelectorAll('[data-field]').forEach(function (node) {
+						var key = node.getAttribute('data-field');
 
-						if (!def.meta) {
-							return;
+						if (node.type === 'checkbox') {
+							fields[key] = node.checked ? '1' : '';
+						} else {
+							fields[key] = String(node.value || '').trim();
 						}
-
-						var node = root.querySelector('#' + def.key);
-
-						if (!node) {
-							return;
-						}
-
-						extra[def.meta] = def.type === 'toggle' ? (node.checked ? '1' : '') : node.value.trim();
 					});
 
 					var excerptNode = root.querySelector('#post-excerpt');
@@ -722,8 +775,8 @@
 						featured_media: featuredId,
 						categories: chosenCats,
 						tags: chosenTags,
-						type: post.type || contentState().type,
-						meta: extra
+						type: post.type || (global.__sbContentState && global.__sbContentState.type) || 'post',
+						fields: fields
 					};
 				}
 

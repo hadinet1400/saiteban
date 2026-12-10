@@ -54,6 +54,7 @@ class SB_REST {
 			array( 'DELETE', '/posts/(?P<id>\d+)', array( 'SB_Content', 'destroy' ), 'write', 'content' ),
 			array( 'GET', '/terms', array( 'SB_Content', 'terms' ), 'read', 'content' ),
 			array( 'GET', '/types', array( 'SB_Content', 'types' ), 'read', 'content' ),
+			array( 'GET', '/fields', array( 'SB_Content', 'fields' ), 'read', 'content' ),
 
 			// رسانه.
 			array( 'GET', '/media', array( 'SB_Media', 'index' ), 'read', 'media' ),
