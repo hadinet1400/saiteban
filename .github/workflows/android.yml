@@ -83,6 +83,23 @@ jobs:
           cp "$APK" dist/saiteban.apk
           ls -lh dist/
 
+      - name: Verify APK signature
+        run: |
+          python3 - <<'PY'
+          import struct, sys
+          data = open('dist/saiteban.apk', 'rb').read()
+          idx = data.rfind(b'PK\x05\x06')
+          if idx < 0:
+              print('EOCD پیدا نشد'); sys.exit(1)
+          cd_size = struct.unpack('<I', data[idx + 12:idx + 16])[0]
+          cd_off = struct.unpack('<I', data[idx + 16:idx + 20])[0]
+          block = data[cd_off + cd_size:idx]
+          if b'APK Sig Block 42' not in block:
+              print('APK فقط امضای v1 دارد؛ اندروید ۱۱ آن را نصب نمی‌کند.')
+              sys.exit(1)
+          print('امضای v2/v3 موجود است:', len(block), 'بایت')
+          PY
+
       - name: Verify APK contents
         run: |
           python3 - <<'PY'
