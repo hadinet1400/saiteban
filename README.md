@@ -24,7 +24,9 @@ https://github.com/hadinet1400/saiteban/releases/latest/download/saiteban.zip
 
 | راه | آدرس | چطور |
 |---|---|---|
-| **APK اندروید** | **https://github.com/hadinet1400/saiteban/releases/latest/download/saiteban.apk** | دانلود و نصب مستقیم روی گوشی، بدون مرورگر |
+| **APK اندروید** | **https://hadinet1400.github.io/saiteban/apk/saiteban.apk** | دانلود و نصب مستقیم روی گوشی، بدون مرورگر |
+| APK — لینک دوم | https://cdn.jsdelivr.net/gh/hadinet1400/saiteban@main/download/apk/saiteban.apk | اگر لینک اول ناقص دانلود شد |
+| APK — Release | https://github.com/hadinet1400/saiteban/releases/latest/download/saiteban.apk | لینک سوم |
 | اپ مستقل (PWA) | https://hadinet1400.github.io/saiteban/ | افزودن به صفحه اصلی |
 | اپ روی خود سایت | `https://دامنه-شما/saiteban/` | بدون کار اضافه، بعد از نصب افزونه |
 
@@ -135,6 +137,6 @@ GPL-2.0-or-later — فایل [LICENSE](LICENSE).
 
 Download `saiteban.zip` from [Releases](https://github.com/hadinet1400/saiteban/releases/latest) and install it in WordPress; set permalinks to "Post name".
 
-Install the Android app from [Releases](https://github.com/hadinet1400/saiteban/releases/latest/download/saiteban.apk), or use the web app at `https://hadinet1400.github.io/saiteban/` (or `/saiteban/` on your own site). Enter your site URL, paste the 8-character pairing code (or scan the QR), and set a PIN, pattern, or biometric lock.
+Install the Android app from [GitHub Pages](https://hadinet1400.github.io/saiteban/apk/saiteban.apk) (or [Releases](https://github.com/hadinet1400/saiteban/releases/latest/download/saiteban.apk)), or use the web app at `https://hadinet1400.github.io/saiteban/` (or `/saiteban/` on your own site). Enter your site URL, paste the 8-character pairing code (or scan the QR), and set a PIN, pattern, or biometric lock.
 
 Requires WordPress 6.0+, PHP 8.0+, HTTPS. WooCommerce optional.

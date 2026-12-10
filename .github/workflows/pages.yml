@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - 'plugin/saiteban/app/**'
+      - 'download/apk/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -40,6 +41,11 @@ jobs:
           rm -rf /tmp/publish
           mkdir -p /tmp/publish
           cp -r plugin/saiteban/app/. /tmp/publish/
+          # نسخه اندروید هم از همین دامنه دانلود شود (مسیر مطمئن‌تر از Release گیت‌هاب)
+          if [ -d download/apk ]; then
+            mkdir -p /tmp/publish/apk
+            cp -r download/apk/. /tmp/publish/apk/
+          fi
           # جلوگیری از پردازش Jekyll روی فایل‌های اپ
           touch /tmp/publish/.nojekyll
 

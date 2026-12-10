@@ -1,7 +1,10 @@
 name: Android APK
 
 # ساخت فایل APK در سرورهای گیت‌هاب (نه داخل کانتینر توسعه)
-# و پیوست کردن آن به همان Release نسخه.
+# خروجی در سه جا منتشر می‌شود:
+#   ۱. پیوست همان Release
+#   ۲. پوشه download/apk روی برنچ main (برای jsDelivr)
+#   ۳. از طریق Pages روی .../apk/saiteban.apk
 on:
   push:
     tags:
@@ -31,13 +34,16 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Check Android SDK
+      - name: Resolve build-tools
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          ls "${ANDROID_HOME}/platforms" || true
-          ls "${ANDROID_HOME}/build-tools" || true
-          # نصب پلتفرم لازم اگر روی runner نبود (بی‌صدا ادامه می‌دهد).
-          (yes | sdkmanager "platforms;android-34" "build-tools;34.0.0" >/dev/null 2>&1) || true
+          # ابزارهای پایدار را ترجیح می‌دهیم؛ نسخه پیش‌نمایش می‌تواند امضای ناسازگار بسازد.
+          if [ -d "$ANDROID_HOME/build-tools/34.0.0" ]; then
+            echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/34.0.0" >> "$GITHUB_ENV"
+          else
+            BT=$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | grep -v -- '-' | sort -V | head -1)
+            echo "BUILD_TOOLS=$BT" >> "$GITHUB_ENV"
+          fi
+          echo "ابزارهای امضا: $(tail -1 "$GITHUB_ENV")"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -49,45 +55,25 @@ jobs:
           test -f android/keystore/saiteban.p12 || { echo "کلید امضا پیدا نشد"; exit 1; }
           echo "کلید امضا موجود است."
 
-      - name: Build unsigned release APK
+      - name: Build release APK
         id: build
-        continue-on-error: true
         working-directory: android
         run: |
           set -o pipefail
           gradle --no-daemon --console=plain assembleRelease 2>&1 | tee /tmp/android-build.log
 
-      - name: Save build log
-        if: steps.build.outcome != 'success'
+      - name: Align and sign APK (v1+v2+v3)
         run: |
-          mkdir -p ci-logs
-          cp /tmp/android-build.log ci-logs/android-build.log || true
-          git config user.name "siteban-bot"
-          git config user.email "bot@users.noreply.github.com"
-          git add -f ci-logs/android-build.log
-          git commit -m "لاگ شکست ساخت APK" || true
-          git push origin HEAD:main || echo "push نشد"
-
-      - name: Fail if build failed
-        if: steps.build.outcome != 'success'
-        run: |
-          tail -60 /tmp/android-build.log || true
-          exit 1
-
-      - name: Sign APK with v1+v2+v3
-        run: |
-          set -e
-          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          set -euo pipefail
           echo "build-tools: $BUILD_TOOLS"
-
-          UNSIGNED=$(find android/app/build/outputs/apk/release -name '*unsigned*.apk' | head -1)
-          if [ -z "$UNSIGNED" ]; then
-            UNSIGNED=$(find android/app/build/outputs/apk/release -name '*.apk' | head -1)
-          fi
-          echo "unsigned: $UNSIGNED"
-          test -n "$UNSIGNED"
-
           mkdir -p dist
+
+          APK=$(find android/app/build/outputs/apk/release -name '*.apk' | head -1)
+          echo "خروجی بیلد: $APK"
+          test -n "$APK"
+
+          # هم‌ترازی ۴ بایتی پیش از امضا؛ امضاکننده هم‌ترازی را انجام نمی‌دهد.
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$APK" dist/aligned.apk
 
           set -o pipefail
           "$BUILD_TOOLS/apksigner" sign \
@@ -101,62 +87,86 @@ jobs:
             --v2-signing-enabled true \
             --v3-signing-enabled true \
             --out dist/saiteban.apk \
-            "$UNSIGNED" 2>&1 | tee /tmp/sign.log
+            dist/aligned.apk 2>&1 | tee /tmp/sign.log
 
           "$BUILD_TOOLS/apksigner" verify --verbose dist/saiteban.apk 2>&1 | tee /tmp/verify.log | head -20
+          rm -f dist/aligned.apk
           ls -lh dist/
 
       - name: Verify APK signature schemes
         run: |
           python3 - <<'PY'
           import struct, sys
+
           data = open('dist/saiteban.apk', 'rb').read()
           eocd = data.rfind(b'PK\x05\x06')
           if eocd < 0:
-              print('EOCD پیدا نشد'); sys.exit(1)
-          cd_off = struct.unpack('<I', data[eocd + 16:eocd + 20])[0]
-
-          # بلوک امضا پیش از Central Directory قرار دارد.
-          magic = data[cd_off - 16:cd_off]
-          if magic != b'APK Sig Block 42':
-              print('بلوک امضای v2/v3 نیست:', magic)
+              print('EOCD پیدا نشد')
               sys.exit(1)
 
-          size = struct.unpack('<Q', data[cd_off - 24:cd_off - 16])[0]
-          block = data[cd_off - size - 8:cd_off - 16]
-          ids = set()
-          pos = 8
-          while pos < len(block):
-              ln = struct.unpack('<Q', block[pos:pos + 8])[0]
-              ident = struct.unpack('<I', block[pos + 8:pos + 12])[0]
-              ids.add(ident)
-              pos += 8 + ln
+          cd_off = struct.unpack('<I', data[eocd + 16:eocd + 20])[0]
+          # بلوک امضا پیش از Central Directory و پیش از رکورد پایانی ۲۴ بایتی آن قرار دارد.
+          if data[cd_off - 16:cd_off] != b'APK Sig Block 42':
+              print('بلوک امضای v2/v3 نیست؛ اندروید ۱۱ نصب نمی‌کند.')
+              sys.exit(1)
 
-          names = {0x7109871a: 'v2', 0xf05368c0: 'v3', 0x1b93ad61: 'v3.1'}
-          found = [names[i] for i in ids if i in names]
-          print('طرح‌های امضا:', found or 'نامشخص')
+          block_size = struct.unpack('<Q', data[cd_off - 24:cd_off - 16])[0]
+          block_start = cd_off - block_size - 8
+          if block_start < 0 or struct.unpack('<Q', data[block_start:block_start + 8])[0] != block_size:
+              print('اندازه بلوک امضا با رکورد پایانی هم‌خوان نیست.')
+              sys.exit(1)
 
+          named = {0x7109871a: 'v2', 0xf05368c0: 'v3', 0x1b93ad61: 'v3.1'}
+          found = set()
+          pos = block_start + 8
+          end = cd_off - 24
+          while pos + 12 <= end:
+              length = struct.unpack('<Q', data[pos:pos + 8])[0]
+              ident = struct.unpack('<I', data[pos + 8:pos + 12])[0]
+              if ident in named:
+                  found.add(named[ident])
+              if length == 0:
+                  break
+              pos += 8 + length
+
+          print('طرح‌های امضا:', sorted(found) or 'نامشخص')
           if 'v2' not in found:
-              print('v2 نیست؛ اندروید ۱۱ نصب نمی‌کند.')
+              print('طرح v2 پیدا نشد.')
               sys.exit(1)
           PY
-
-      - name: Check alignment
-        run: |
-          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          "$BUILD_TOOLS/zipalign" -c -v 4 dist/saiteban.apk | tail -5
 
       - name: Verify APK contents
         run: |
           python3 - <<'PY'
-          import zipfile, sys
-          z = zipfile.ZipFile('dist/saiteban.apk')
+          import struct, sys, zipfile
+
+          path = 'dist/saiteban.apk'
+          z = zipfile.ZipFile(path)
           names = z.namelist()
-          need = ['AndroidManifest.xml', 'classes.dex', 'assets/www/index.html', 'assets/www/js/app.js', 'assets/www/js/lock.js']
+          need = ['AndroidManifest.xml', 'classes.dex', 'assets/www/index.html',
+                  'assets/www/js/app.js', 'assets/www/js/lock.js']
           missing = [n for n in need if n not in names]
           if missing:
               print('کمبود در APK:', missing)
               sys.exit(1)
+
+          data = open(path, 'rb').read()
+          if z.getinfo('resources.arsc').compress_type != 0:
+              print('resources.arsc فشرده است؛ اندروید ۱۱ ردش می‌کند.')
+              sys.exit(1)
+
+          unaligned = []
+          for info in z.infolist():
+              if info.compress_type != 0:
+                  continue
+              off = info.header_offset
+              nlen, elen = struct.unpack('<HH', data[off + 26:off + 30])
+              if (off + 30 + nlen + elen) % 4:
+                  unaligned.append(info.filename)
+          if unaligned:
+              print('فایل بدون فشرده‌سازی و ناهم‌تراز:', unaligned[:5])
+              sys.exit(1)
+
           print('APK سالم است:', len(names), 'فایل')
           PY
 
@@ -173,29 +183,25 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           files: dist/saiteban.apk
-          fail_on_unmatched_files: true
+          fail_on_unmatched_files: false
 
-      - name: Publish diagnostics
-        if: always()
+      - name: Publish download copy
         continue-on-error: true
         run: |
-          mkdir -p ci-logs
-          {
-            echo "===== commit ====="
-            git log --oneline -1
-            echo "===== dist ====="
-            ls -lR dist 2>/dev/null || echo none
-            echo "===== gradle tail ====="
-            tail -60 /tmp/android-build.log 2>/dev/null || echo none
-            echo "===== sign ====="
-            cat /tmp/sign.log 2>/dev/null || echo none
-            echo "===== verify ====="
-            cat /tmp/verify.log 2>/dev/null || echo none
-            echo "===== apksigner path ====="
-            ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null
-          } > ci-logs/diag.txt
+          set -e
+          VERSION=$(grep -m1 "versionName" android/app/build.gradle | sed "s/.*'\(.*\)'.*/\1/")
+          mkdir -p download/apk
+          cp dist/saiteban.apk download/apk/saiteban.apk
+          cp dist/saiteban.apk "download/apk/saiteban-${VERSION}.apk"
+
           git config user.name "siteban-bot"
           git config user.email "bot@users.noreply.github.com"
-          git add -f ci-logs/diag.txt
-          git commit -m "تشخیص ساخت APK" || true
-          git push origin HEAD:main || echo "push نشد"
+          git add -f download/apk
+          git commit -m "انتشار فایل APK نسخه ${VERSION} برای دانلود مستقیم" || echo "تغییری نبود"
+
+          for i in 1 2 3; do
+            git fetch origin main --quiet || true
+            git rebase origin/main --quiet || true
+            if git push origin HEAD:main; then break; fi
+            sleep 3
+          done
