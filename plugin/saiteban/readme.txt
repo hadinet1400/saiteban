@@ -4,7 +4,7 @@ Tags: mobile app, pwa, woocommerce, admin, remote management
 Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 8.0
-Stable tag: 1.7.0
+Stable tag: 1.7.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -67,6 +67,9 @@ License URI: https://www.gnu.org/licenses/gpl-2.0.html
 نه. تا وقتی توکن محصول تنظیم نشده، همه امکانات آزاد است. بعد از تنظیم توکن هم «حالت نمایشی» در تنظیمات، لایسنس را برای تست و بررسی نادیده می‌گیرد.
 
 == Changelog ==
+
+= 1.7.1 =
+* مسیر دانلود دوم برای APK از خود پیشخوان (admin-post) برای هاست‌هایی که دانلود فایل .apk را مسدود می‌کنند.
 
 = 1.7.0 =
 * APK داخل خود افزونه است و از دامنه سایت شما دانلود می‌شود: «سایت‌بان → اتصال اپ → دانلود APK». دیگر برای نصب اپ به لینک گیت‌هاب نیاز نیست؛ در ایران همان لینک معمولاً ناقص دانلود می‌شد و نصب‌کننده روی «در حال نصب» می‌ماند.

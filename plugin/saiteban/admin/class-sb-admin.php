@@ -24,6 +24,7 @@ class SB_Admin {
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'assets' ) );
 		add_action( 'admin_post_saiteban_action', array( __CLASS__, 'handle_action' ) );
+		add_action( 'admin_post_saiteban_apk', array( __CLASS__, 'download_apk' ) );
 		add_action( 'admin_notices', array( __CLASS__, 'notices' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( SAITEBAN_FILE ), array( __CLASS__, 'action_links' ) );
 	}
@@ -236,6 +237,33 @@ class SB_Admin {
 		}
 
 		wp_safe_redirect( $redirect );
+		exit;
+	}
+
+	/**
+	 * دانلود APK از مسیر PHP پیشخوان.
+	 * برای هاست‌هایی که دانلود مستقیم فایل .apk را بلاک می‌کنند.
+	 */
+	public static function download_apk() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( 'دسترسی ندارید.' );
+		}
+
+		check_admin_referer( 'saiteban_apk' );
+
+		$file = SAITEBAN_DIR . 'apk/saiteban.apk';
+
+		if ( ! file_exists( $file ) || ! is_readable( $file ) ) {
+			wp_die( 'فایل APK در این نسخه افزونه نیست.' );
+		}
+
+		nocache_headers();
+		header( 'Content-Type: application/vnd.android.package-archive' );
+		header( 'Content-Disposition: attachment; filename="saiteban.apk"' );
+		header( 'Content-Length: ' . filesize( $file ) );
+		header( 'X-Content-Type-Options: nosniff' );
+
+		readfile( $file );
 		exit;
 	}
 

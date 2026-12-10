@@ -58,6 +58,11 @@ $scope_labels = array(
 					<?php endif; ?>
 				</p>
 
+				<p class="sb-hint">
+					اگر لینک بالا باز نشد (بعضی هاست‌ها دانلود فایل .apk را می‌بندند)، از این مسیر بگیرید:
+					<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=saiteban_apk' ), 'saiteban_apk' ) ); ?>">دانلود APK از پیشخوان</a>
+				</p>
+
 				<details class="sb-details">
 					<summary>نصب نشد یا روی «در حال نصب» ماند؟</summary>
 					<ol class="sb-list sb-list--num">
