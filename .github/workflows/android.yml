@@ -36,6 +36,8 @@ jobs:
           echo "ANDROID_HOME=$ANDROID_HOME"
           ls "${ANDROID_HOME}/platforms" || true
           ls "${ANDROID_HOME}/build-tools" || true
+          # نصب پلتفرم لازم اگر روی runner نبود (بی‌صدا ادامه می‌دهد).
+          (yes | sdkmanager "platforms;android-34" "build-tools;34.0.0" >/dev/null 2>&1) || true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -65,7 +67,7 @@ jobs:
           cp /tmp/android-build.log ci-logs/android-build.log || true
           git config user.name "siteban-bot"
           git config user.email "bot@users.noreply.github.com"
-          git add ci-logs/android-build.log
+          git add -f ci-logs/android-build.log
           git commit -m "لاگ شکست ساخت APK" || true
           git push origin HEAD:main || echo "push نشد"
 
