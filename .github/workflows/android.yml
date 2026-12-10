@@ -95,6 +95,7 @@ jobs:
             --ks-pass "pass:siteban2024" \
             --key-pass "pass:siteban2024" \
             --ks-key-alias siteban \
+            --min-sdk-version 23 \
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
@@ -109,17 +110,40 @@ jobs:
           python3 - <<'PY'
           import struct, sys
           data = open('dist/saiteban.apk', 'rb').read()
-          idx = data.rfind(b'PK\x05\x06')
-          if idx < 0:
+          eocd = data.rfind(b'PK\x05\x06')
+          if eocd < 0:
               print('EOCD پیدا نشد'); sys.exit(1)
-          cd_size = struct.unpack('<I', data[idx + 12:idx + 16])[0]
-          cd_off = struct.unpack('<I', data[idx + 16:idx + 20])[0]
-          block = data[cd_off + cd_size:idx]
-          if b'APK Sig Block 42' not in block:
-              print('بلوک امضای v2/v3 نیست؛ اندروید ۱۱ نصب نمی‌کند.')
+          cd_off = struct.unpack('<I', data[eocd + 16:eocd + 20])[0]
+
+          # بلوک امضا پیش از Central Directory قرار دارد.
+          magic = data[cd_off - 16:cd_off]
+          if magic != b'APK Sig Block 42':
+              print('بلوک امضای v2/v3 نیست:', magic)
               sys.exit(1)
-          print('امضای v2/v3 موجود است:', len(block), 'بایت')
+
+          size = struct.unpack('<Q', data[cd_off - 24:cd_off - 16])[0]
+          block = data[cd_off - size - 8:cd_off - 16]
+          ids = set()
+          pos = 8
+          while pos < len(block):
+              ln = struct.unpack('<Q', block[pos:pos + 8])[0]
+              ident = struct.unpack('<I', block[pos + 8:pos + 12])[0]
+              ids.add(ident)
+              pos += 8 + ln
+
+          names = {0x7109871a: 'v2', 0xf05368c0: 'v3', 0x1b93ad61: 'v3.1'}
+          found = [names[i] for i in ids if i in names]
+          print('طرح‌های امضا:', found or 'نامشخص')
+
+          if 'v2' not in found:
+              print('v2 نیست؛ اندروید ۱۱ نصب نمی‌کند.')
+              sys.exit(1)
           PY
+
+      - name: Check alignment
+        run: |
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BUILD_TOOLS/zipalign" -c -v 4 dist/saiteban.apk | tail -5
 
       - name: Verify APK contents
         run: |
