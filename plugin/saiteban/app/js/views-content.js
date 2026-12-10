@@ -191,47 +191,9 @@
 
 	/* ---------- انتخابگر رسانه ---------- */
 
-	var mediaCallback = null;
-
-	function pickMedia(callback) {
-		mediaCallback = callback;
-
-		API.get('/media', { per_page: 36 }).then(function (data) {
-			var items = data.items || [];
-
-			UI.sheet({
-				title: 'انتخاب تصویر',
-				html: items.length
-					? '<div class="media-grid">' + items.map(function (item) {
-						return '<div class="media-item" data-pick="' + item.id + '">' +
-							'<img src="' + UI.esc(item.thumb || item.url) + '" alt="" loading="lazy" />' +
-							'</div>';
-					}).join('') + '</div>'
-					: UI.empty('🖼', 'کتابخانه خالی است.'),
-				onMount: function (root, close) {
-					root.querySelectorAll('[data-pick]').forEach(function (item) {
-						item.addEventListener('click', function () {
-							var id = Number(item.getAttribute('data-pick'));
-							var media = items.filter(function (row) {
-								return row.id === id;
-							})[0];
-
-							close();
-							mediaCallback(media);
-							mediaCallback = null;
-						});
-					});
-				},
-				onClose: function () {
-					if (mediaCallback) {
-						mediaCallback(null);
-						mediaCallback = null;
-					}
-				}
-			});
-		}).catch(function (error) {
-			UI.toast(error.message, 'err');
-		});
+	/* انتخاب‌گر مشترک رسانه در ui.js است؛ اینجا فقط میان‌بر نگه داشته می‌شود. */
+	function pickMedia(callback, options) {
+		UI.pickMedia(callback, options);
 	}
 
 	/* ---------- رسانه ---------- */

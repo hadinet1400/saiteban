@@ -67,6 +67,78 @@ class SB_Content {
 	}
 
 	/**
+	 * طبقه‌بندی مجاز برای یک نوع محتوا.
+	 *
+	 * فقط category و post_tag کافی نیست: خیلی از سایت‌های فیلم «ژانر»،
+	 * «کیفیت» یا «سال» را به‌صورت طبقه‌بندی سفارشی می‌سازند و در اپ
+	 * دیده نمی‌شدند.
+	 *
+	 * @param string $taxonomy نام درخواستی.
+	 * @param string $type     نوع محتوا.
+	 * @return string
+	 */
+	private static function safe_taxonomy( $taxonomy, $type = '' ) {
+		$type     = self::safe_type( $type );
+		$allowed  = get_object_taxonomies( $type, 'names' );
+		$allowed  = array_values( array_diff( (array) $allowed, array( 'post_format' ) ) );
+
+		if ( '' !== $taxonomy && in_array( $taxonomy, $allowed, true ) ) {
+			return $taxonomy;
+		}
+
+		return in_array( 'category', $allowed, true ) ? 'category' : (string) ( $allowed[0] ?? 'category' );
+	}
+
+	/**
+	 * همه طبقه‌بندی‌های یک نوع محتوا با نام نمایشی.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response
+	 */
+	public static function taxonomies( $request ) {
+		$type = self::safe_type( (string) $request->get_param( 'type' ) );
+		$out  = array();
+
+		foreach ( (array) get_object_taxonomies( $type, 'objects' ) as $slug => $tax ) {
+			if ( 'post_format' === $slug ) {
+				continue;
+			}
+
+			$terms = get_terms(
+				array(
+					'taxonomy'   => $slug,
+					'hide_empty' => false,
+					'number'     => 300,
+				)
+			);
+
+			$items = array();
+
+			if ( ! is_wp_error( $terms ) ) {
+				foreach ( $terms as $term ) {
+					$items[] = array(
+						'id'     => (int) $term->term_id,
+						'name'   => $term->name,
+						'slug'   => $term->slug,
+						'count'  => (int) $term->count,
+						'parent' => (int) $term->parent,
+					);
+				}
+			}
+
+			$out[] = array(
+				'slug'        => (string) $slug,
+				'label'       => (string) $tax->labels->name,
+				'singular'    => (string) $tax->labels->singular_name,
+				'hierarchical'=> (bool) $tax->hierarchical,
+				'terms'       => $items,
+			);
+		}
+
+		return rest_ensure_response( array( 'type' => $type, 'items' => $out ) );
+	}
+
+	/**
 	 * نوع محتوای مجاز: نوشته، برگه و انواع عمومی ثبت‌شده (فیلم، خبر، …).
 	 *
 	 * @param string $type ورودی.
@@ -289,8 +361,8 @@ class SB_Content {
 	 * @return WP_REST_Response
 	 */
 	public static function terms( $request ) {
-		$taxonomy = (string) $request->get_param( 'taxonomy' );
-		$taxonomy = in_array( $taxonomy, array( 'category', 'post_tag' ), true ) ? $taxonomy : 'category';
+		$taxonomy = sanitize_key( (string) $request->get_param( 'taxonomy' ) );
+		$taxonomy = self::safe_taxonomy( $taxonomy, (string) $request->get_param( 'type' ) );
 
 		$terms = get_terms(
 			array(
@@ -467,6 +539,25 @@ class SB_Content {
 			wp_set_post_terms( $post_id, $tags, 'post_tag', false );
 		}
 
+		// طبقه‌بندی‌های سفارشی سایت (ژانر، کیفیت، سال و…) با شناسه ترم.
+		$extra = $request->get_param( 'taxonomies' );
+
+		if ( is_array( $extra ) ) {
+			$allowed = get_object_taxonomies( get_post_type( $post_id ), 'names' );
+
+			foreach ( $extra as $taxonomy => $term_ids ) {
+				$taxonomy = sanitize_key( (string) $taxonomy );
+
+				if ( ! in_array( $taxonomy, (array) $allowed, true ) || in_array( $taxonomy, array( 'category', 'post_tag', 'post_format' ), true ) ) {
+					continue;
+				}
+
+				$ids = array_values( array_filter( array_map( 'intval', (array) $term_ids ) ) );
+
+				wp_set_post_terms( $post_id, $ids, $taxonomy, false );
+			}
+		}
+
 		if ( $request->has_param( 'featured_media' ) ) {
 			$media = (int) $request->get_param( 'featured_media' );
 			if ( $media > 0 ) {
@@ -529,6 +620,19 @@ class SB_Content {
 			$item['excerpt_raw'] = $post->post_excerpt;
 			$item['password']    = ! empty( $post->post_password );
 			$item['meta']        = array();
+			$item['taxonomies']  = array();
+
+			foreach ( (array) get_object_taxonomies( $post->post_type, 'names' ) as $tax_slug ) {
+				if ( in_array( $tax_slug, array( 'post_format' ), true ) ) {
+					continue;
+				}
+
+				$post_terms = wp_get_post_terms( $post->ID, $tax_slug, array( 'fields' => 'ids' ) );
+
+				if ( ! is_wp_error( $post_terms ) && $post_terms ) {
+					$item['taxonomies'][ $tax_slug ] = array_map( 'intval', $post_terms );
+				}
+			}
 
 			foreach ( array_keys( self::meta_keys() ) as $key ) {
 				$value = get_post_meta( $post->ID, $key, true );

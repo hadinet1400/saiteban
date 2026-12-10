@@ -264,22 +264,40 @@
 
 		var categories = [];
 		var tags = [];
+		var taxonomies = [];
 
 		if (!isPage) {
+			// همه طبقه‌بندی‌های همین نوع محتوا: دسته، برچسب، و طبقه‌بندی‌های
+			// سفارشی سایت مثل «ژانر»، «کیفیت» یا «سال».
 			try {
-				var terms = await API.get('/terms', { taxonomy: 'category' });
-				categories = terms.items || [];
+				var taxData = await API.get('/taxonomies', { type: post.type || 'post' });
+				taxonomies = (taxData.items || []).filter(function (item) {
+					return Array.isArray(item.terms) && item.terms.length;
+				});
 			} catch (error) {
-				categories = [];
+				taxonomies = [];
 			}
 
-			try {
-				var tagTerms = await API.get('/terms', { taxonomy: 'post_tag' });
-				tags = tagTerms.items || [];
-			} catch (error) {
-				tags = [];
+			if (!taxonomies.length) {
+				// اگر سرور قدیمی بود، دست‌کم دسته و برچسب.
+				try {
+					var terms = await API.get('/terms', { taxonomy: 'category' });
+					categories = terms.items || [];
+				} catch (error) {
+					categories = [];
+				}
+
+				try {
+					var tagTerms = await API.get('/terms', { taxonomy: 'post_tag' });
+					tags = tagTerms.items || [];
+				} catch (error) {
+					tags = [];
+				}
 			}
 		}
+
+		// شناسه‌های انتخاب‌شده هر طبقه‌بندی روی این نوشته.
+		var selectedTax = post.taxonomies || {};
 
 		var meta = post.meta || {};
 		meta.__excerpt = post.excerpt_raw || '';
@@ -303,6 +321,10 @@
 		var selectedCats = (post.categories || []).map(function (item) {
 			return item.id;
 		});
+
+		if (Array.isArray(selectedTax.category)) {
+			selectedCats = selectedTax.category.slice();
+		}
 
 		var html =
 			/* --- سرصفحه: عنوان --- */
@@ -374,7 +396,24 @@
 			'<input type="file" id="featured-file" accept="image/*" class="hidden" />' +
 			'</div>' +
 
-			(!isPage && categories.length
+			// همه طبقه‌بندی‌های سایت: دسته، ژانر، کیفیت و هر چیز دیگری.
+			(!isPage && taxonomies.length
+				? taxonomies.map(function (tax) {
+					var chosen = Array.isArray(selectedTax[tax.slug]) ? selectedTax[tax.slug] : [];
+
+					return '<div class="card">' +
+						'<div class="card-title">' + Icons.svg('tag', 18) + ' ' + esc(tax.label) + '</div>' +
+						'<div class="chip-row">' +
+						tax.terms.map(function (term) {
+							return '<button type="button" class="chip ' + (chosen.indexOf(term.id) > -1 ? 'active' : '') + '" ' +
+								'data-tax-term="' + esc(tax.slug) + '" data-term-id="' + term.id + '">' +
+								esc(term.name) + '</button>';
+						}).join('') +
+						'</div></div>';
+				}).join('')
+				: '') +
+
+			(!isPage && !taxonomies.length && categories.length
 				? '<div class="card"><div class="card-title">' + Icons.svg('tag', 18) + ' دسته‌بندی</div>' +
 				'<div class="chip-row" id="cats">' +
 				categories.map(function (cat) {
@@ -446,6 +485,13 @@
 				var scheduleWrap = root.querySelector('#schedule-wrap');
 
 				var chosenCats = selectedCats.slice();
+
+				// شناسه‌های انتخاب‌شده در هر طبقه‌بندی (ژانر، کیفیت و…).
+				var chosenTax = {};
+
+				Object.keys(selectedTax || {}).forEach(function (slug) {
+					chosenTax[slug] = (selectedTax[slug] || []).slice();
+				});
 				var chosenTags = (post.tags || []).slice();
 				var featuredId = Number(post.featured_id || 0);
 				var status = post.status || 'draft';
@@ -623,6 +669,27 @@
 				}
 
 				/* --- دسته --- */
+				root.querySelectorAll('[data-tax-term]').forEach(function (button) {
+					button.addEventListener('click', function () {
+						var slug = button.getAttribute('data-tax-term');
+						var termId = Number(button.getAttribute('data-term-id'));
+
+						if (!chosenTax[slug]) {
+							chosenTax[slug] = [];
+						}
+
+						var index = chosenTax[slug].indexOf(termId);
+
+						if (index > -1) {
+							chosenTax[slug].splice(index, 1);
+							button.classList.remove('active');
+						} else {
+							chosenTax[slug].push(termId);
+							button.classList.add('active');
+						}
+					});
+				});
+
 				root.querySelectorAll('[data-cat]').forEach(function (button) {
 					button.addEventListener('click', function () {
 						var catId = Number(button.getAttribute('data-cat'));
@@ -698,11 +765,11 @@
 				root.querySelector('#clear-featured').classList.toggle('hidden', !featuredId);
 
 				root.querySelector('#pick-featured').addEventListener('click', function () {
-					pickMedia(function (media) {
+					UI.pickMedia(function (media) {
 						if (media) {
 							setFeatured(media);
 						}
-					});
+					}, { title: 'انتخاب تصویر شاخص' });
 				});
 
 				var fileInput = root.querySelector('#featured-file');
@@ -774,6 +841,7 @@
 						status: status,
 						featured_media: featuredId,
 						categories: chosenCats,
+						taxonomies: chosenTax,
 						tags: chosenTags,
 						type: post.type || (global.__sbContentState && global.__sbContentState.type) || 'post',
 						fields: fields

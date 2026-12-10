@@ -206,6 +206,127 @@
 		return { close: close, element: sheet };
 	};
 
+	/**
+	 * انتخاب تصویر از کتابخانه رسانه.
+	 *
+	 * قبلاً این تابع فقط داخل صفحه «نوشته‌ها» تعریف شده بود؛ ویرایشگر که در
+	 * فایل جدا بود به آن دسترسی نداشت و دکمه «از رسانه» بی‌صدا کار نمی‌کرد.
+	 * حالا یک نسخه مشترک است که جست‌وجو و آپلود هم دارد.
+	 *
+	 * @param {Function} callback با انتخاب تصویر یا null (انصراف) صدا زده می‌شود.
+	 * @param {Object}   options  { title, perPage }
+	 */
+	UI.pickMedia = function (callback, options) {
+		options = options || {};
+
+		var finished = false;
+		var shell = UI.sheet({
+			title: options.title || 'انتخاب تصویر',
+			html:
+				'<div class="media-picker">' +
+				'<div class="row" style="gap:8px;align-items:center;margin-bottom:10px">' +
+				'<input type="search" class="input" id="mp-search" placeholder="جست‌وجوی تصویر…" style="flex:1;min-width:0" />' +
+				'<button type="button" class="btn btn-sm" id="mp-upload" title="آپلود تصویر">آپلود</button>' +
+				'</div>' +
+				'<div id="mp-list">' + UI.loading('در حال بارگذاری تصاویر…') + '</div>' +
+				'<input type="file" id="mp-file" accept="image/*" class="hidden" />' +
+				'</div>',
+			onMount: function (root, close) {
+				var list = root.querySelector('#mp-list');
+				var search = root.querySelector('#mp-search');
+				var file = root.querySelector('#mp-file');
+				var cache = [];
+
+				function pick(media) {
+					if (finished) {
+						return;
+					}
+					finished = true;
+					close();
+					callback(media || null);
+				}
+
+				function render(items) {
+					cache = items;
+
+					if (!items.length) {
+						list.innerHTML = UI.empty('🖼', 'تصویری پیدا نشد. می‌توانید همین‌جا آپلود کنید.');
+						return;
+					}
+
+					list.innerHTML = '<div class="media-grid">' + items.map(function (item) {
+						var src = item.thumb || item.url || UI.placeholder;
+						return '<button type="button" class="media-item" data-pick="' + Number(item.id) + '">' +
+							'<img src="' + UI.esc(src) + '" alt="' + UI.esc(item.title || '') + '" loading="lazy" />' +
+							'</button>';
+					}).join('') + '</div>';
+				}
+
+				function load(term) {
+					list.innerHTML = UI.loading('در حال بارگذاری تصاویر…');
+
+					var query = { per_page: Math.min(Number(options.perPage) || 60, 60), mime: 'image' };
+					if (term) {
+						query.search = term;
+					}
+
+					API.get('/media', query).then(function (data) {
+						render(data.items || []);
+					}).catch(function (error) {
+						list.innerHTML = UI.empty('🖼', error.message || 'بارگذاری تصاویر نشد.');
+					});
+				}
+
+				load('');
+
+				search.addEventListener('input', UI.debounce(function () {
+					load(search.value.trim());
+				}, 350));
+
+				list.addEventListener('click', function (event) {
+					var target = event.target.closest('[data-pick]');
+					if (!target) {
+						return;
+					}
+
+					var id = Number(target.getAttribute('data-pick'));
+					var media = cache.filter(function (row) {
+						return Number(row.id) === id;
+					})[0];
+
+					pick(media || null);
+				});
+
+				root.querySelector('#mp-upload').addEventListener('click', function () {
+					file.click();
+				});
+
+				file.addEventListener('change', function () {
+					if (!file.files.length) {
+						return;
+					}
+
+					UI.toast('در حال آپلود…');
+
+					API.upload('/media', file.files[0], { title: 'تصویر' }).then(function (media) {
+						UI.toast('عکس آپلود شد', 'ok');
+						pick(media);
+					}).catch(function (error) {
+						UI.toast(error.message, 'err');
+					});
+				});
+			},
+			onClose: function () {
+				if (!finished) {
+					finished = true;
+					callback(null);
+				}
+			}
+		});
+
+		return shell;
+	};
+
 	UI.confirm = function (message, onYes, confirmLabel) {
 		UI.sheet({
 			html:
