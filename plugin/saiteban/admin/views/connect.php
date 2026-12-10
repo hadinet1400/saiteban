@@ -59,8 +59,11 @@ $scope_labels = array(
 				</p>
 
 				<p class="sb-hint">
-					اگر لینک بالا باز نشد (بعضی هاست‌ها دانلود فایل .apk را می‌بندند)، از این مسیر بگیرید:
-					<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=saiteban_apk' ), 'saiteban_apk' ) ); ?>">دانلود APK از پیشخوان</a>
+					اگر لینک بالا باز نشد (بعضی هاست‌ها دانلود فایل .apk را می‌بندند)، از این مسیرها بگیرید:
+					<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=saiteban_apk' ), 'saiteban_apk' ) ); ?>">دانلود از پیشخوان</a>
+					<?php if ( SB_App::apk_pretty_url() ) : ?>
+						• <a href="<?php echo esc_url( SB_App::apk_pretty_url() ); ?>">لینک کوتاه</a>
+					<?php endif; ?>
 				</p>
 
 				<details class="sb-details">

@@ -5,11 +5,9 @@ import android.app.Activity;
 import android.app.KeyguardManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
-import android.hardware.biometrics.BiometricPrompt;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.CancellationSignal;
 import android.provider.Settings;
 import android.view.KeyEvent;
 import android.view.View;
@@ -80,7 +78,7 @@ public class MainActivity extends Activity {
 		settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
 
 		// نشانه‌گذاری تا خود اپ بداند داخل APK اجرا می‌شود.
-		settings.setUserAgentString(settings.getUserAgentString() + " SitebanApp/1.8.0");
+		settings.setUserAgentString(settings.getUserAgentString() + " SitebanApp/1.9.0");
 
 		// پل بومی برای اثر انگشت/چهره (WebView خودش WebAuthn ندارد).
 		webView.addJavascriptInterface(new NativeBridge(), "SitebanNative");
@@ -100,6 +98,19 @@ public class MainActivity extends Activity {
 				return null;
 			}
 
+			/**
+			 * اندروید ۵ و ۶ و ۷ این نسخه را صدا می‌زنند، نه نسخه WebResourceRequest.
+			 * بدون این، لینک پیشخوان روی گوشی‌های قدیمی داخل مرورگر باز می‌شد.
+			 */
+			@Override
+			public boolean shouldOverrideUrlLoading(WebView view, String url) {
+				if (url == null) {
+					return false;
+				}
+
+				return handleNavigation(view, Uri.parse(url));
+			}
+
 			@Override
 			public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
 				Uri uri = request.getUrl();
@@ -107,6 +118,18 @@ public class MainActivity extends Activity {
 				if (uri == null) {
 					return false;
 				}
+
+				return handleNavigation(view, uri);
+			}
+
+			/**
+			 * تصمیم درباره باز کردن آدرس.
+			 *
+			 * @param view نمای وب.
+			 * @param uri  آدرس.
+			 * @return درست اگر خودمان مدیریت کردیم.
+			 */
+			private boolean handleNavigation(WebView view, Uri uri) {
 
 				// درخواست اپ برای باز کردن پیشخوان در همین پنجره.
 				if ("siteban".equals(uri.getScheme()) && "open".equals(uri.getHost())) {
@@ -197,7 +220,16 @@ public class MainActivity extends Activity {
 		}
 
 		KeyguardManager keyguard = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
-		return keyguard != null && keyguard.isDeviceSecure();
+
+		if (keyguard == null) {
+			return false;
+		}
+
+		if (Build.VERSION.SDK_INT >= 23) {
+			return keyguard.isDeviceSecure();
+		}
+
+		return keyguard.isKeyguardSecure();
 	}
 
 	/**
@@ -212,31 +244,13 @@ public class MainActivity extends Activity {
 		}
 
 		if (Build.VERSION.SDK_INT >= 28) {
-			try {
-				CancellationSignal signal = new CancellationSignal();
-
-				BiometricPrompt prompt = new BiometricPrompt.Builder(this)
-					.setTitle("سایت‌بان")
-					.setSubtitle("برای ورود، اثر انگشت یا چهره را تأیید کنید")
-					.setNegativeButton("رمز", getMainExecutor(), (dialog, which) -> sendBioResult(id, false, "لغو شد."))
-					.build();
-
-				prompt.authenticate(signal, getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
-					@Override
-					public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
-						sendBioResult(id, true, "");
-					}
-
-					@Override
-					public void onAuthenticationError(int code, CharSequence message) {
-						sendBioResult(id, false, message != null ? message.toString() : "تأیید انجام نشد.");
-					}
-				});
-
-				return;
-			} catch (Exception error) {
-				// در صورت خطای سیستم به روش قفل صفحه برمی‌گردیم.
-			}
+			BioPrompt.show(this, new BioPrompt.Callback() {
+				@Override
+				public void done(boolean ok, String message) {
+					sendBioResult(id, ok, message);
+				}
+			});
+			return;
 		}
 
 		// اندروید قدیمی‌تر: تأیید با رمز/الگوی خود دستگاه.
@@ -335,7 +349,7 @@ public class MainActivity extends Activity {
 		 */
 		@JavascriptInterface
 		public String version() {
-			return "1.8.0";
+			return "1.9.0";
 		}
 	}
 

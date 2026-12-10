@@ -15,10 +15,11 @@ android {
 
 	defaultConfig {
 		applicationId 'ir.siteban.app'
-		minSdk 23
+		// اندروید ۵.۰ به بالا: تقریباً همه گوشی‌های در استفاده
+		minSdk 21
 		targetSdk 34
-		versionCode 10800
-		versionName '1.8.0'
+		versionCode 10900
+		versionName '1.9.0'
 	}
 
 	// امضا در workflow با apksigner انجام می‌شود تا هر سه طرح
@@ -30,6 +31,7 @@ android {
 	buildTypes {
 		release {
 			minifyEnabled false
+			shrinkResources false
 		}
 
 		debug {

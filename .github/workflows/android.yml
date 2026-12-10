@@ -136,6 +136,47 @@ jobs:
               sys.exit(1)
           PY
 
+      - name: Independent signature verification
+        run: |
+          # بررسی مستقل با کتابخانه‌ای جدا از apksigner؛ اگر فایل خراب یا
+          # دست‌کاری شده باشد، بیلد همین‌جا شکست می‌خورد و منتشر نمی‌شود.
+          pip install --quiet androguard
+          python3 - <<'PYEOF'
+          import sys
+          from androguard.core.apk import APK
+
+          a = APK('dist/saiteban.apk')
+
+          ok = True
+
+          if not a.is_valid_APK():
+              print('APK معتبر نیست')
+              ok = False
+
+          for scheme in ('v1', 'v2', 'v3'):
+              signed = getattr(a, 'is_signed_' + scheme)()
+              print('امضای', scheme, ':', signed)
+              if scheme in ('v2', 'v3') and not signed:
+                  ok = False
+
+          min_sdk = int(a.get_min_sdk_version() or 0)
+          target_sdk = int(a.get_target_sdk_version() or 0)
+          print('minSdk:', min_sdk, '| targetSdk:', target_sdk, '| نسخه:', a.get_androidversion_name())
+
+          if min_sdk > 21:
+              print('minSdk بالاتر از ۲۱ است؛ روی گوشی‌های قدیمی نصب نمی‌شود.')
+              ok = False
+
+          if a.get_package() != 'ir.siteban.app':
+              print('نام بسته غیرمنتظره:', a.get_package())
+              ok = False
+
+          if not ok:
+              sys.exit(1)
+
+          print('APK از نظر امضا و سازگاری سالم است.')
+          PYEOF
+
       - name: Verify APK contents
         run: |
           python3 - <<'PY'

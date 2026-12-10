@@ -221,6 +221,19 @@ class SB_App {
 	}
 
 	/**
+	 * مسیر ساده دانلود APK: ?saiteban_apk=1
+	 *
+	 * این مسیر به پیوند یکتا و قواعد بازنویسی وابسته نیست؛ روی هر هاستی کار می‌کند.
+	 */
+	public static function maybe_serve_apk() {
+		if ( empty( $_GET['saiteban_apk'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			return;
+		}
+
+		self::serve_apk( 'saiteban.apk' );
+	}
+
+	/**
 	 * سرو فایل APK یا فهرست نسخه.
 	 *
 	 * @param string $name نام فایل.
@@ -283,17 +296,21 @@ class SB_App {
 	 * @return string
 	 */
 	public static function apk_url() {
-		if ( self::pretty_permalinks() ) {
-			return home_url( '/' . SAITEBAN_APP_SLUG . '/apk/saiteban.apk' );
+		// مسیر ساده روی هر هاستی کار می‌کند و به بازنویسی وابسته نیست.
+		return add_query_arg( 'saiteban_apk', 1, home_url( '/' ) );
+	}
+
+	/**
+	 * آدرس زیبای APK (اگر پیوند یکتا فعال باشد).
+	 *
+	 * @return string
+	 */
+	public static function apk_pretty_url() {
+		if ( ! self::pretty_permalinks() ) {
+			return '';
 		}
 
-		return add_query_arg(
-			array(
-				'saiteban_app'  => 1,
-				'saiteban_path' => 'apk/saiteban.apk',
-			),
-			home_url( '/' )
-		);
+		return home_url( '/' . SAITEBAN_APP_SLUG . '/apk/saiteban.apk' );
 	}
 
 	/**
