@@ -4,7 +4,7 @@ Tags: mobile app, pwa, woocommerce, admin, remote management
 Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 8.0
-Stable tag: 1.4.3
+Stable tag: 1.4.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -68,7 +68,7 @@ License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
 == Changelog ==
 
-= 1.4.3 =
+= 1.4.4 =
 * رفع اشکال نصب APK: بسته فقط امضای نسخه ۱ داشت و اندروید ۱۱ و بالاتر آن را روی «در حال نصب» رها می‌کرد. امضای v2 و v3 فعال شد و در بیلد بررسی می‌شود.
 
 = 1.4.0 =

@@ -89,6 +89,7 @@ jobs:
 
           mkdir -p dist
 
+          set -o pipefail
           "$BUILD_TOOLS/apksigner" sign \
             --ks android/keystore/saiteban.p12 \
             --ks-type PKCS12 \
@@ -100,9 +101,9 @@ jobs:
             --v2-signing-enabled true \
             --v3-signing-enabled true \
             --out dist/saiteban.apk \
-            "$UNSIGNED"
+            "$UNSIGNED" 2>&1 | tee /tmp/sign.log
 
-          "$BUILD_TOOLS/apksigner" verify --verbose dist/saiteban.apk | head -20
+          "$BUILD_TOOLS/apksigner" verify --verbose dist/saiteban.apk 2>&1 | tee /tmp/verify.log | head -20
           ls -lh dist/
 
       - name: Verify APK signature schemes
@@ -173,3 +174,28 @@ jobs:
           tag_name: ${{ github.ref_name }}
           files: dist/saiteban.apk
           fail_on_unmatched_files: true
+
+      - name: Publish diagnostics
+        if: always()
+        continue-on-error: true
+        run: |
+          mkdir -p ci-logs
+          {
+            echo "===== commit ====="
+            git log --oneline -1
+            echo "===== dist ====="
+            ls -lR dist 2>/dev/null || echo none
+            echo "===== gradle tail ====="
+            tail -60 /tmp/android-build.log 2>/dev/null || echo none
+            echo "===== sign ====="
+            cat /tmp/sign.log 2>/dev/null || echo none
+            echo "===== verify ====="
+            cat /tmp/verify.log 2>/dev/null || echo none
+            echo "===== apksigner path ====="
+            ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null
+          } > ci-logs/diag.txt
+          git config user.name "siteban-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -f ci-logs/diag.txt
+          git commit -m "تشخیص ساخت APK" || true
+          git push origin HEAD:main || echo "push نشد"
