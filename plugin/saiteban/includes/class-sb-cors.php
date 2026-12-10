@@ -37,11 +37,23 @@ class SB_Cors {
 	private static function is_api_request() {
 		$uri = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '';
 
-		if ( false !== strpos( $uri, '/wp-json/' . SAITEBAN_REST_NS ) || false !== strpos( $uri, '/wp-json?rest_route=/' . SAITEBAN_REST_NS ) ) {
+		if ( false !== strpos( $uri, '/wp-json/' . SAITEBAN_REST_NS ) ) {
 			return true;
 		}
 
-		if ( false !== strpos( $uri, 'rest_route=/' . SAITEBAN_REST_NS ) ) {
+		// پیوند یکتای ساده: ?rest_route=/saiteban/v1/... (ممکن است URL-encoded باشد).
+		$rest_route = isset( $_GET['rest_route'] ) ? (string) wp_unslash( $_GET['rest_route'] ) : '';
+
+		if ( '' !== $rest_route && 0 === strpos( ltrim( $rest_route, '/' ), SAITEBAN_REST_NS ) ) {
+			return true;
+		}
+
+		// پشتیبان: نسخه کدشده و خامِ پارامتر در URI.
+		if ( preg_match( '/rest_route=([%A-Za-z0-9\/_-]*' . preg_quote( SAITEBAN_REST_NS, '/' ) . ')/', $uri, $matches ) ) {
+			return true;
+		}
+
+		if ( false !== strpos( urldecode( $uri ), 'rest_route=/' . SAITEBAN_REST_NS ) ) {
 			return true;
 		}
 

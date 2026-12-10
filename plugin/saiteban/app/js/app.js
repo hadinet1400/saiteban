@@ -325,6 +325,7 @@
 
 			'<button class="btn btn-primary btn-block" id="pair-submit">اتصال به سایت</button>' +
 			'<button class="btn btn-block" id="pair-scan" style="margin-top:8px">📷 اسکن QR</button>' +
+			'<button class="btn btn-block btn-ghost" id="pair-diag" style="margin-top:8px">🩺 بررسی مشکل اتصال</button>' +
 			'<div id="pair-error" class="notice warn hidden" style="margin-top:12px"></div>' +
 			'<div id="pair-progress" class="tiny muted hidden" style="margin-top:10px;text-align:center"></div>' +
 			'</div>' +
@@ -420,6 +421,28 @@
 			if (event.key === 'Enter') {
 				codeInput.focus();
 			}
+		});
+
+		app.querySelector('#pair-diag').addEventListener('click', async function () {
+			var target = normalizeUrlInput(siteInput.value);
+			errorBox.classList.add('hidden');
+			progress.classList.remove('hidden');
+			progress.textContent = 'در حال بررسی…';
+
+			var steps = await API.diagnose(target);
+
+			progress.classList.add('hidden');
+
+			UI.sheet({
+				title: 'نتیجه بررسی اتصال',
+				html: '<div class="stack">' + steps.map(function (item) {
+					return '<div class="row-between small" style="align-items:flex-start;gap:10px;padding:8px 0;border-bottom:1px dashed var(--line)">' +
+						'<span style="white-space:nowrap">' + (item.ok ? '✅' : '❌') + ' ' + UI.esc(item.step) + '</span>' +
+						'<span class="tiny muted" style="text-align:left">' + UI.esc(item.detail) + '</span>' +
+						'</div>';
+				}).join('') + '</div>' +
+				'<p class="tiny muted" style="margin-top:10px">اگر «دسترسی به سرور» سبز بود ولی «REST» قرمز، مشکل از هدر CORS یا فایروال سایت است.</p>'
+			});
 		});
 
 		app.querySelector('#pair-scan').addEventListener('click', function () {
@@ -592,7 +615,7 @@
 			return;
 		}
 
-		var bioReady = lock.type === 'bio';
+		var bioReady = lock.type === 'bio' && (lock.native || !!Lock.hasNativeBridge() || !!lock.credId);
 		var host = document.createElement('div');
 		host.className = 'auth-wrap';
 		app.innerHTML = '';
@@ -604,12 +627,15 @@
 			enterApp();
 		}
 
-		function wrong() {
+		function wrong(entered) {
 			var state = Lock.registerFailure();
+			var expected = Store.lock().len || 0;
 
 			if (state.delay) {
 				UI.toast('تلاش‌های ناموفق زیاد شد؛ ' + UI.num(state.delay) + ' ثانیه صبر کنید.', 'err');
 				setTimeout(showLockScreen, 50);
+			} else if (expected && entered !== expected) {
+				UI.toast('رمز شما ' + UI.num(expected) + ' رقم است؛ ' + UI.num(entered) + ' رقم وارد کردید.', 'err');
 			}
 
 			return false;
@@ -665,7 +691,10 @@
 							unlocked();
 							return true;
 						}
-						return wrong();
+						return wrong(pin.length);
+					}).catch(function (error) {
+						UI.toast('بررسی رمز ممکن نشد: ' + error.message, 'err');
+						return false;
 					});
 				}
 			});
@@ -683,7 +712,7 @@
 
 		async function runBio() {
 			try {
-				var ok = await Lock.verifyBio(lockedLock().credId);
+				var ok = await Lock.verifyBio(lockedLock());
 
 				if (ok) {
 					unlocked();
@@ -852,28 +881,34 @@
 		function paintBio() {
 			Lock.renderPinPad(host, {
 				title: 'پین پشتیبان بگیرید',
-				subtitle: 'اگر اثر انگشت کار نکرد، با این وارد می‌شوید',
+				subtitle: 'اگر اثر انگشت یا چهره کار نکرد، با این وارد می‌شوید',
 				length: 6,
+				min: 4,
+				confirm: true,
 				icon: '👆',
 				onSubmit: async function (pin) {
-					if (pin.length < 4) {
-						return false;
-					}
+					var useNative = Lock.hasNativeBridge();
+					var lock;
 
 					try {
-						var credId = await Lock.registerBio();
-						var lock = await Lock.makePin(pin);
-						lock.type = 'bio';
-						lock.credId = credId;
+						if (useNative) {
+							// در اپ اندروید، تأیید با اثر انگشت خود سیستم انجام می‌شود.
+							lock = await Lock.makeBio(pin, true);
+						} else {
+							var credId = await Lock.registerBio();
+							lock = await Lock.makeBio(pin, false);
+							lock.credId = credId;
+						}
+
 						Store.setLock(lock);
-						UI.toast('قفل بیومتریک فعال شد', 'ok');
+						UI.toast('قفل اثر انگشت فعال شد', 'ok');
 						finish();
 						return true;
 					} catch (error) {
-						UI.toast('ثبت بیومتریک انجام نشد؛ پین ذخیره شد.', 'err');
-
+						// اگر بیومتریک ممکن نشد، پین به‌تنهایی ذخیره می‌شود.
 						var fallback = await Lock.makePin(pin);
 						Store.setLock(fallback);
+						UI.toast('اثر انگشت ثبت نشد؛ پین فعال شد.', 'err');
 						finish();
 						return true;
 					}

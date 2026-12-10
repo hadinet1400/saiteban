@@ -335,17 +335,120 @@
 			}
 		}
 
-		return networkError
-			? {
+		if (networkError) {
+			var insecure = /^http:\/\//i.test(raw) || /^http:\/\//i.test(list[0]);
+
+			return {
 				ok: false,
 				reason: 'network',
-				message: 'به سایت وصل نشد. آدرس، فعال بودن HTTPS و باز بودن دسترسی REST را بررسی کنید. اگر سایت روی HTTP است، اپ باید با HTTPS اجرا شود.'
-			}
-			: {
-				ok: false,
-				reason: 'notfound',
-				message: 'در این آدرس سایت‌بان پیدا نشد. مطمئن شوید افزونه فعال است و پیوندهای یکتا ذخیره شده‌اند.'
+				message: insecure
+					? 'سایت شما HTTPS ندارد. اپ اندروید فقط با HTTPS کار می‌کند؛ اول گواهی SSL سایت را فعال کنید.'
+					: 'به سایت وصل نشد. سه چیز را بررسی کنید: ۱) آدرس درست باشد ۲) سایت با https باز شود ۳) افزونه سایت‌بان فعال باشد و دسترسی REST بسته نباشد. اگر CDN یا فایروال دارید، مسیر /wp-json/ را باز بگذارید.'
 			};
+		}
+
+		return {
+			ok: false,
+			reason: 'notfound',
+			message: 'در این آدرس پاسخی از سایت‌بان نیامد. مطمئن شوید افزونه فعال است و در «تنظیمات → پیوندهای یکتا» یک بار ذخیره زده‌اید.'
+		};
+	};
+
+	/* ---------- تشخیص مشکل ---------- */
+
+	/**
+	 * آزمون گام‌به‌گام اتصال به سایت.
+	 * تفاوت «سرور در دسترس نیست» و «هدر CORS نمی‌آید» را مشخص می‌کند:
+	 * درخواست no-cors اگر موفق شود یعنی سرور جواب می‌دهد.
+	 *
+	 * @param {string} raw آدرس سایت.
+	 * @returns {Promise<Array<{step:string, ok:boolean, detail:string}>>}
+	 */
+	API.diagnose = async function (raw) {
+		var steps = [];
+		var base = API.normalizeBase(raw);
+
+		if (!base) {
+			return [{ step: 'آدرس', ok: false, detail: 'آدرس معتبر نیست. نمونه: https://example.com' }];
+		}
+
+		steps.push({ step: 'آدرس', ok: true, detail: base });
+
+		if (/^http:\/\//i.test(base)) {
+			steps.push({ step: 'HTTPS', ok: false, detail: 'آدرس با http شروع می‌شود؛ اپ فقط با https کار می‌کند.' });
+		} else {
+			steps.push({ step: 'HTTPS', ok: true, detail: 'آدرس امن است.' });
+		}
+
+		// ۱) آیا سرور جواب می‌دهد؟ (بدون نیاز به CORS)
+		var reachable = false;
+
+		try {
+			await fetch(base + '/', { mode: 'no-cors', cache: 'no-store', credentials: 'omit' });
+			reachable = true;
+		} catch (error) {
+			reachable = false;
+		}
+
+		steps.push({
+			step: 'دسترسی به سرور',
+			ok: reachable,
+			detail: reachable
+				? 'سرور جواب می‌دهد.'
+				: 'به سرور نرسیدیم: DNS، SSL یا فایروال. سایت را در مرورگر گوشی باز کنید و ببینید بالا می‌آید یا نه.'
+		});
+
+		// ۲) REST وردپرس
+		if (reachable) {
+			try {
+				var root = await fetch(base + '/wp-json/', { mode: 'cors', cache: 'no-store', credentials: 'omit' });
+				steps.push({
+					step: 'REST وردپرس',
+					ok: root.ok,
+					detail: root.ok
+						? 'دسترسی REST باز است.'
+						: 'کد پاسخ ' + root.status + '؛ احتمالاً افزونه امنیتی یا فایروال مسیر /wp-json/ را بسته است.'
+				});
+			} catch (error) {
+				steps.push({
+					step: 'REST وردپرس',
+					ok: false,
+					detail: 'درخواست بلوکه شد؛ یا دسترسی REST بسته است یا هدر CORS نمی‌آید (افزونه را به ۱.۴.۰ به‌روز کنید).'
+				});
+			}
+		}
+
+		// ۳) خود افزونه
+		if (reachable) {
+			try {
+				var ping = await fetch(base + '/wp-json/saiteban/v1/ping', { mode: 'cors', cache: 'no-store', credentials: 'omit' });
+				var body = null;
+
+				try {
+					body = await ping.json();
+				} catch (error) {
+					body = null;
+				}
+
+				var isPlugin = body && body.plugin === 'saiteban';
+
+				steps.push({
+					step: 'افزونه سایت‌بان',
+					ok: isPlugin,
+					detail: isPlugin
+						? 'افزونه فعال است (نسخه ' + (body.version || '؟') + ').'
+						: 'پاسخ افزونه نیامد. مطمئن شوید افزونه فعال است و پیوندهای یکتا ذخیره شده‌اند.'
+				});
+			} catch (error) {
+				steps.push({
+					step: 'افزونه سایت‌بان',
+					ok: false,
+					detail: 'پاسخ افزونه گرفته نشد؛ نسخه ۱.۴.۰ یا بالاتر را نصب کنید.'
+				});
+			}
+		}
+
+		return steps;
 	};
 
 	/* ---------- اتصال ---------- */

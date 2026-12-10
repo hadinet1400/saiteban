@@ -54,30 +54,46 @@
 
 	/**
 	 * مشتق‌کردن کلید از پین/الگو.
+	 * اگر WebCrypto در دسترس باشد PBKDF2 و در غیر این صورت تابع جایگزین
+	 * استفاده می‌شود؛ روش استفاده‌شده برگردانده می‌شود تا هنگام بررسی،
+	 * دقیقاً همان روش به کار برود.
+	 *
 	 * @param {string} secret راز.
 	 * @param {string} saltHex نمک.
-	 * @returns {Promise<string>}
+	 * @param {number} [iterations] تعداد دور.
+	 * @param {string} [forceMethod] روش اجباری: subtle یا fallback.
+	 * @returns {Promise<{hash:string, method:string}>}
 	 */
-	async function derive(secret, saltHex) {
-		if (!global.crypto || !global.crypto.subtle) {
-			return fallbackHash(secret, saltHex);
+	async function derive(secret, saltHex, iterations, forceMethod) {
+		var rounds = iterations || ITER;
+		var canSubtle = !!(global.crypto && global.crypto.subtle);
+
+		if (forceMethod !== 'fallback' && canSubtle) {
+			try {
+				var key = await global.crypto.subtle.importKey(
+					'raw',
+					new TextEncoder().encode(secret),
+					'PBKDF2',
+					false,
+					['deriveBits']
+				);
+
+				var bits = await global.crypto.subtle.deriveBits(
+					{ name: 'PBKDF2', salt: hexToBytes(saltHex), iterations: rounds, hash: 'SHA-256' },
+					key,
+					256
+				);
+
+				return { hash: toHex(bits), method: 'subtle' };
+			} catch (error) {
+				// بعضی WebViewها PBKDF2 را پشتیبانی نمی‌کنند؛ به جایگزین می‌رویم.
+				if (forceMethod === 'subtle') {
+					throw error;
+				}
+			}
 		}
 
-		var key = await global.crypto.subtle.importKey(
-			'raw',
-			new TextEncoder().encode(secret),
-			'PBKDF2',
-			false,
-			['deriveBits']
-		);
-
-		var bits = await global.crypto.subtle.deriveBits(
-			{ name: 'PBKDF2', salt: hexToBytes(saltHex), iterations: ITER, hash: 'SHA-256' },
-			key,
-			256
-		);
-
-		return toHex(bits);
+		return { hash: fallbackHash(secret, saltHex), method: 'fallback' };
 	}
 
 	Lock.canCrypto = function () {
@@ -87,66 +103,188 @@
 	/* ---------- ساخت قفل ---------- */
 
 	/**
+	 * ساخت بدنه قفل با هش ذخیره‌شده.
+	 *
+	 * @param {string} type نوع.
+	 * @param {string} secret راز.
+	 * @param {number} length طول.
+	 * @returns {Promise<object>}
+	 */
+	async function buildLock(type, secret, length) {
+		var salt = randomHex(16);
+		var result = await derive(secret, salt);
+
+		return {
+			type: type,
+			salt: salt,
+			hash: result.hash,
+			method: result.method,
+			iter: ITER,
+			len: length,
+			credId: '',
+			native: 0,
+			timeout: 60,
+			fails: 0,
+			until: 0
+		};
+	}
+
+	/**
 	 * ذخیره قفل پین.
+	 *
 	 * @param {string} pin پین.
 	 * @returns {Promise<object>}
 	 */
-	Lock.makePin = async function (pin) {
-		var salt = randomHex(16);
-		var hash = await derive('pin:' + pin, salt);
-
-		return { type: 'pin', salt: salt, hash: hash, iter: ITER, len: pin.length, credId: '', timeout: 60, fails: 0, until: 0 };
+	Lock.makePin = function (pin) {
+		return buildLock('pin', 'pin:' + pin, String(pin).length);
 	};
 
 	/**
 	 * ذخیره قفل الگو.
+	 *
 	 * @param {number[]} seq ترتیب گره‌ها.
 	 * @returns {Promise<object>}
 	 */
-	Lock.makePattern = async function (seq) {
-		var salt = randomHex(16);
-		var hash = await derive('pattern:' + seq.join(''), salt);
-
-		return { type: 'pattern', salt: salt, hash: hash, iter: ITER, len: seq.length, credId: '', timeout: 60, fails: 0, until: 0 };
+	Lock.makePattern = function (seq) {
+		return buildLock('pattern', 'pattern:' + seq.join(''), seq.length);
 	};
 
 	/**
 	 * ساخت قفل بیومتریک با پین پشتیبان.
+	 *
 	 * @param {string} pin پین پشتیبان.
+	 * @param {boolean} [native] استفاده از بیومتریک بومی اندروید.
 	 * @returns {Promise<object>}
 	 */
-	Lock.makeBio = async function (pin) {
-		var base = await Lock.makePin(pin);
-		base.type = 'bio';
-		base.credId = pin.credId || '';
-		return base;
+	Lock.makeBio = async function (pin, native) {
+		var lock = await Lock.makePin(pin);
+		lock.type = 'bio';
+		lock.native = native ? 1 : 0;
+		return lock;
 	};
 
 	/**
+	 * بررسی یک راز در برابر قفل.
+	 * ابتدا با روش ذخیره‌شده و سپس با روش دیگر تلاش می‌کند تا اگر
+	 * دسترسی WebCrypto بین دو اجرا تغییر کند، کاربر بیرون نماند.
+	 *
+	 * @param {object} lock قفل.
+	 * @param {string} secret راز.
+	 * @returns {Promise<{ok:boolean, migrated:object|null}>}
+	 */
+	async function verify(lock, secret) {
+		var iterations = lock.iter || ITER;
+		var order = lock.method === 'fallback' ? ['fallback', 'subtle'] : ['subtle', 'fallback'];
+		var lastError = null;
+
+		for (var i = 0; i < order.length; i++) {
+			try {
+				var result = await derive(secret, lock.salt, iterations, order[i]);
+
+				if (result.hash === lock.hash) {
+					var migrated = null;
+
+					if (lock.method !== result.method) {
+						migrated = Object.assign({}, lock, { method: result.method });
+					}
+
+					return { ok: true, migrated: migrated };
+				}
+			} catch (error) {
+				lastError = error;
+			}
+		}
+
+		if (lastError) {
+			throw lastError;
+		}
+
+		return { ok: false, migrated: null };
+	}
+
+	/**
 	 * بررسی پین.
+	 *
 	 * @param {object} lock قفل.
 	 * @param {string} pin ورودی.
 	 * @returns {Promise<boolean>}
 	 */
 	Lock.checkPin = async function (lock, pin) {
-		var hash = await derive('pin:' + pin, lock.salt);
-		return hash === lock.hash;
+		var result = await verify(lock, 'pin:' + pin);
+
+		if (result.ok && result.migrated) {
+			Store.setLock(result.migrated);
+		}
+
+		return result.ok;
 	};
 
 	/**
 	 * بررسی الگو.
+	 *
 	 * @param {object} lock قفل.
 	 * @param {number[]} seq ورودی.
 	 * @returns {Promise<boolean>}
 	 */
 	Lock.checkPattern = async function (lock, seq) {
-		var hash = await derive('pattern:' + seq.join(''), lock.salt);
-		return hash === lock.hash;
+		var result = await verify(lock, 'pattern:' + seq.join(''));
+
+		if (result.ok && result.migrated) {
+			Store.setLock(result.migrated);
+		}
+
+		return result.ok;
+	};
+
+	/**
+	 * آزمون خودکار قفل (برای عیب‌یابی).
+	 *
+	 * @returns {Promise<object>}
+	 */
+	Lock.selfTest = async function () {
+		var report = { crypto: Lock.canCrypto(), method: 'unknown', ok: false, error: '' };
+
+		try {
+			var lock = await Lock.makePin('1234');
+			report.method = lock.method;
+			report.ok = await Lock.checkPin(lock, '1234');
+		} catch (error) {
+			report.error = error && error.message ? error.message : String(error);
+		}
+
+		return report;
 	};
 
 	/* ---------- بیومتریک ---------- */
 
+	/**
+	 * پل بومی اندروید (اگر اپ داخل APK اجرا شود).
+	 *
+	 * @returns {object|null}
+	 */
+	function nativeBridge() {
+		return global.SitebanNative && typeof global.SitebanNative === 'object' ? global.SitebanNative : null;
+	}
+
+	Lock.hasNativeBridge = function () {
+		return !!nativeBridge();
+	};
+
+	/**
+	 * آیا اثر انگشت/چهره در این دستگاه هست.
+	 * @returns {Promise<boolean>}
+	 */
 	Lock.bioSupported = async function () {
+		var bridge = nativeBridge();
+
+		if (bridge && typeof bridge.hasBiometric === 'function') {
+			try {
+				return String(bridge.hasBiometric()) === '1';
+			} catch (error) {
+				return false;
+			}
+		}
+
 		if (!global.PublicKeyCredential || !navigator.credentials) {
 			return false;
 		}
@@ -161,6 +299,8 @@
 
 		return false;
 	};
+
+	/* ---------- WebAuthn ---------- */
 
 	function b64urlToBytes(value) {
 		var text = String(value).replace(/-/g, '+').replace(/_/g, '/');
@@ -185,7 +325,7 @@
 	}
 
 	/**
-	 * ثبت اثر انگشت / چهره روی همین گوشی.
+	 * ثبت اثر انگشت/چهره در مرورگر (WebAuthn).
 	 * @returns {Promise<string>} شناسه اعتبارنامه.
 	 */
 	Lock.registerBio = async function () {
@@ -225,12 +365,71 @@
 		return bytesToB64url(credential.rawId);
 	};
 
+	/* ---------- اثر انگشت بومی اندروید ---------- */
+
+	var nativeCallbacks = {};
+	var nativeSeq = 0;
+
+	global.__sbBioResult = function (id, ok, message) {
+		var entry = nativeCallbacks[id];
+
+		if (!entry) {
+			return;
+		}
+
+		delete nativeCallbacks[id];
+
+		if (ok) {
+			entry.resolve(true);
+		} else {
+			entry.reject(new Error(message || 'تأیید انجام نشد.'));
+		}
+	};
+
 	/**
-	 * تأیید بیومتریک.
-	 * @param {string} credId شناسه.
+	 * درخواست تأیید اثر انگشت/چهره از سیستم‌عامل.
 	 * @returns {Promise<boolean>}
 	 */
-	Lock.verifyBio = async function (credId) {
+	Lock.verifyNativeBio = function () {
+		var bridge = nativeBridge();
+
+		if (!bridge || typeof bridge.prompt !== 'function') {
+			return Promise.reject(new Error('اثر انگشت در این نسخه در دسترس نیست.'));
+		}
+
+		return new Promise(function (resolve, reject) {
+			nativeSeq += 1;
+			var id = 'bio' + Date.now() + nativeSeq;
+
+			nativeCallbacks[id] = { resolve: resolve, reject: reject };
+
+			setTimeout(function () {
+				if (nativeCallbacks[id]) {
+					delete nativeCallbacks[id];
+					reject(new Error('زمان تأیید تمام شد.'));
+				}
+			}, 90000);
+
+			try {
+				bridge.prompt(id);
+			} catch (error) {
+				delete nativeCallbacks[id];
+				reject(error);
+			}
+		});
+	};
+
+	/**
+	 * تأیید بیومتریک (بومی یا WebAuthn).
+	 *
+	 * @param {object} lock قفل.
+	 * @returns {Promise<boolean>}
+	 */
+	Lock.verifyBio = async function (lock) {
+		if (nativeBridge() && (lock.native || !lock.credId)) {
+			return Lock.verifyNativeBio();
+		}
+
 		var challenge = new Uint8Array(32);
 		global.crypto.getRandomValues(challenge);
 
@@ -242,8 +441,8 @@
 			}
 		};
 
-		if (credId) {
-			options.publicKey.allowCredentials = [{ id: b64urlToBytes(credId), type: 'public-key' }];
+		if (lock.credId) {
+			options.publicKey.allowCredentials = [{ id: b64urlToBytes(lock.credId), type: 'public-key' }];
 		}
 
 		var assertion = await navigator.credentials.get(options);

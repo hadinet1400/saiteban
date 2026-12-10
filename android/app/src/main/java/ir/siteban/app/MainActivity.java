@@ -2,12 +2,18 @@ package ir.siteban.app;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.KeyguardManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.hardware.biometrics.BiometricPrompt;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
+import android.provider.Settings;
 import android.view.KeyEvent;
 import android.view.View;
+import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -17,6 +23,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.ProgressBar;
 import android.widget.Toast;
+import android.content.pm.PackageManager;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -38,10 +45,12 @@ public class MainActivity extends Activity {
 	private static final String APP_ORIGIN = "https://appassets.androidplatform.net";
 
 	private static final int FILE_CHOOSER_REQUEST = 4021;
+	private static final int DEVICE_CREDENTIAL_REQUEST = 4022;
 
 	private WebView webView;
 	private ProgressBar progress;
 	private ValueCallback<Uri[]> filePathCallback;
+	private String pendingBioId;
 
 	@SuppressLint("SetJavaScriptEnabled")
 	@Override
@@ -68,7 +77,10 @@ public class MainActivity extends Activity {
 		settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
 
 		// نشانه‌گذاری تا خود اپ بداند داخل APK اجرا می‌شود.
-		settings.setUserAgentString(settings.getUserAgentString() + " SitebanApp/1.3.5");
+		settings.setUserAgentString(settings.getUserAgentString() + " SitebanApp/1.4.0");
+
+		// پل بومی برای اثر انگشت/چهره (WebView خودش WebAuthn ندارد).
+		webView.addJavascriptInterface(new NativeBridge(), "SitebanNative");
 
 		webView.setBackgroundColor(0xFF0F172A);
 		webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -144,6 +156,165 @@ public class MainActivity extends Activity {
 			webView.loadUrl(APP_ORIGIN + "/index.html");
 		} else {
 			webView.restoreState(savedInstanceState);
+		}
+	}
+
+	/**
+	 * آیا دستگاه امکان تأیید با اثر انگشت/چهره دارد.
+	 *
+	 * @return درست یا نادرست.
+	 */
+	private boolean deviceSupportsBiometric() {
+		PackageManager pm = getPackageManager();
+
+		boolean hardware = pm.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
+			|| (Build.VERSION.SDK_INT >= 29 && pm.hasSystemFeature(PackageManager.FEATURE_FACE))
+			|| (Build.VERSION.SDK_INT >= 29 && pm.hasSystemFeature(PackageManager.FEATURE_IRIS));
+
+		if (!hardware) {
+			return false;
+		}
+
+		KeyguardManager keyguard = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+		return keyguard != null && keyguard.isDeviceSecure();
+	}
+
+	/**
+	 * نمایش پنجره تأیید اثر انگشت/چهره.
+	 *
+	 * @param id شناسه درخواست برای برگرداندن پاسخ به جاوااسکریپت.
+	 */
+	private void startBiometric(final String id) {
+		if (!deviceSupportsBiometric()) {
+			sendBioResult(id, false, "این دستگاه اثر انگشت یا قفل صفحه فعال ندارد.");
+			return;
+		}
+
+		if (Build.VERSION.SDK_INT >= 28) {
+			try {
+				CancellationSignal signal = new CancellationSignal();
+
+				BiometricPrompt prompt = new BiometricPrompt.Builder(this)
+					.setTitle("سایت‌بان")
+					.setSubtitle("برای ورود، اثر انگشت یا چهره را تأیید کنید")
+					.setNegativeButton("رمز", getMainExecutor(), (dialog, which) -> sendBioResult(id, false, "لغو شد."))
+					.build();
+
+				prompt.authenticate(signal, getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+					@Override
+					public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+						sendBioResult(id, true, "");
+					}
+
+					@Override
+					public void onAuthenticationError(int code, CharSequence message) {
+						sendBioResult(id, false, message != null ? message.toString() : "تأیید انجام نشد.");
+					}
+				});
+
+				return;
+			} catch (Exception error) {
+				// در صورت خطای سیستم به روش قفل صفحه برمی‌گردیم.
+			}
+		}
+
+		// اندروید قدیمی‌تر: تأیید با رمز/الگوی خود دستگاه.
+		try {
+			KeyguardManager keyguard = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+			Intent intent = keyguard.createConfirmDeviceCredentialIntent("سایت‌بان", "برای ورود تأیید کنید");
+
+			if (intent == null) {
+				sendBioResult(id, false, "تأیید قفل صفحه ممکن نشد.");
+				return;
+			}
+
+			pendingBioId = id;
+			startActivityForResult(intent, DEVICE_CREDENTIAL_REQUEST);
+		} catch (Exception error) {
+			sendBioResult(id, false, "تأیید انجام نشد.");
+		}
+	}
+
+	/**
+	 * برگرداندن نتیجه تأیید به جاوااسکریپت.
+	 *
+	 * @param id شناسه.
+	 * @param ok نتیجه.
+	 * @param message پیام.
+	 */
+	private void sendBioResult(String id, boolean ok, String message) {
+		if (webView == null || id == null) {
+			return;
+		}
+
+		String safeMessage = message == null ? "" : message.replace("\\", " ").replace("'", " ").replace("\n", " ");
+		String script = "window.__sbBioResult && window.__sbBioResult('"
+			+ id.replace("'", "")
+			+ "', "
+			+ (ok ? "true" : "false")
+			+ ", '"
+			+ safeMessage
+			+ "')";
+
+		webView.post(() -> {
+			try {
+				webView.evaluateJavascript(script, null);
+			} catch (Exception error) {
+				// نادیده
+			}
+		});
+	}
+
+	/**
+	 * پل جاوااسکریپت برای اپ.
+	 */
+	public class NativeBridge {
+
+		/**
+		 * آیا اثر انگشت/چهره در دسترس است.
+		 *
+		 * @return "1" یا "0".
+		 */
+		@JavascriptInterface
+		public String hasBiometric() {
+			return deviceSupportsBiometric() ? "1" : "0";
+		}
+
+		/**
+		 * درخواست تأیید.
+		 *
+		 * @param id شناسه درخواست.
+		 */
+		@JavascriptInterface
+		public void prompt(String id) {
+			final String requestId = id;
+
+			runOnUiThread(() -> startBiometric(requestId));
+		}
+
+		/**
+		 * باز کردن تنظیمات اثر انگشت سیستم.
+		 */
+		@JavascriptInterface
+		public void openSettings() {
+			runOnUiThread(() -> {
+				try {
+					Intent intent = new Intent(Settings.ACTION_SECURITY_SETTINGS);
+					startActivity(intent);
+				} catch (Exception error) {
+					// نادیده
+				}
+			});
+		}
+
+		/**
+		 * نسخه اپ.
+		 *
+		 * @return نسخه.
+		 */
+		@JavascriptInterface
+		public String version() {
+			return "1.4.0";
 		}
 	}
 
@@ -239,6 +410,21 @@ public class MainActivity extends Activity {
 
 	@Override
 	protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+		if (requestCode == DEVICE_CREDENTIAL_REQUEST) {
+			String id = pendingBioId;
+			pendingBioId = null;
+
+			if (id != null) {
+				if (resultCode == RESULT_OK) {
+					sendBioResult(id, true, "");
+				} else {
+					sendBioResult(id, false, "لغو شد.");
+				}
+			}
+
+			return;
+		}
+
 		if (requestCode == FILE_CHOOSER_REQUEST) {
 			if (filePathCallback != null) {
 				Uri[] results = null;
