@@ -20,7 +20,7 @@
 		android:theme="@style/AppTheme"
 		android:usesCleartextTraffic="false"
 		android:hardwareAccelerated="true"
-		android:installLocation="auto">
+		android:installLocation="internalOnly">
 
 		<activity
 			android:name=".MainActivity"

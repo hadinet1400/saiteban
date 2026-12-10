@@ -230,7 +230,9 @@ class SB_App {
 			return;
 		}
 
-		self::serve_apk( 'saiteban.apk' );
+		$name = isset( $_GET['file'] ) ? sanitize_file_name( wp_unslash( $_GET['file'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+		self::serve_apk( '' !== $name ? $name : 'saiteban.apk' );
 	}
 
 	/**
@@ -250,6 +252,12 @@ class SB_App {
 			nocache_headers();
 			echo 'Not found';
 			exit;
+		}
+
+		// نام نسخه‌دار (saiteban-2.4.1.apk) به همان فایل اصلی اشاره می‌کند؛
+		// نام یکتا هم برای نصب‌کننده خوشایندتر است و هم کش نمی‌شود.
+		if ( preg_match( '/^saiteban-[0-9.]+\.[a-z]+$/i', $name ) ) {
+			$name = preg_replace( '/^saiteban-[0-9.]+\./i', 'saiteban.', $name );
 		}
 
 		$file = SAITEBAN_DIR . 'apk/' . $name;
@@ -272,7 +280,10 @@ class SB_App {
 			// نوع محتوای درست تا مرورگر و نصب‌کننده فایل را APK بشناسند.
 			header( 'Content-Type: application/vnd.android.package-archive' );
 			header( 'Content-Disposition: attachment; filename="' . $name . '"' );
-			header( 'Cache-Control: public, max-age=3600' );
+			// فایل نصب نباید از کش مرورگر بیاید؛ اگر نسخه عوض شود، کاربر
+			// باید همیشه فایل تازه بگیرد (دلیل گیر کردن نصب، همین بود).
+			header( 'Cache-Control: no-store, no-cache, must-revalidate, max-age=0' );
+			header( 'Pragma: no-cache' );
 			header( 'Accept-Ranges: none' );
 		} else {
 			header( 'Content-Type: application/json; charset=utf-8' );
@@ -297,7 +308,63 @@ class SB_App {
 	 */
 	public static function apk_url() {
 		// مسیر ساده روی هر هاستی کار می‌کند و به بازنویسی وابسته نیست.
-		return add_query_arg( 'saiteban_apk', 1, home_url( '/' ) );
+		// نسخه در آدرس می‌آید تا مرورگر هیچ‌وقت فایل کش‌شده قدیمی را ندهد؛
+		// همین موضوع باعث می‌شد دانلود «قدیمی» باشد و نصب گیر کند.
+		return add_query_arg(
+			array(
+				'saiteban_apk' => 1,
+				'v'            => rawurlencode( self::apk_version_number() ),
+			),
+			home_url( '/' )
+		);
+	}
+
+	/**
+	 * شماره نسخه APK از فایل version.json.
+	 *
+	 * این تابع عمداً از apk_info استفاده نمی‌کند: apk_info خودش آدرس را
+	 * از همین تابع می‌سازد و فراخوانی متقابل باعث حلقه بی‌پایان می‌شد.
+	 *
+	 * @return string
+	 */
+	private static function apk_version_number() {
+		static $version = null;
+
+		if ( null !== $version ) {
+			return $version;
+		}
+
+		$json = SAITEBAN_DIR . 'apk/version.json';
+
+		if ( file_exists( $json ) ) {
+			$data = json_decode( (string) file_get_contents( $json ), true ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+
+			if ( is_array( $data ) && ! empty( $data['version'] ) ) {
+				$version = (string) $data['version'];
+				return $version;
+			}
+		}
+
+		$version = SAITEBAN_VERSION;
+
+		return $version;
+	}
+
+	/**
+	 * آدرس نسخه‌دار APK با نام فایل مشخص.
+	 *
+	 * @return string
+	 */
+	public static function apk_versioned_url() {
+		$version = self::apk_version_number();
+
+		return add_query_arg(
+			array(
+				'saiteban_apk' => 1,
+				'file'         => 'saiteban-' . $version . '.apk',
+			),
+			home_url( '/' )
+		);
 	}
 
 	/**
