@@ -222,6 +222,37 @@
 
 	/* ---------- قفل ---------- */
 
+	/**
+	 * تم اپ: auto | light | dark
+	 *
+	 * @returns {string}
+	 */
+	Store.theme = function () {
+		if (!Store.data) {
+			Store.load();
+		}
+
+		return (Store.data && Store.data.theme) || 'auto';
+	};
+
+	/**
+	 * ذخیره تم و اعمال فوری.
+	 *
+	 * @param {string} value مقدار.
+	 */
+	Store.setTheme = function (value) {
+		if (!Store.data) {
+			Store.load();
+		}
+
+		Store.data.theme = ['auto', 'light', 'dark'].indexOf(value) > -1 ? value : 'auto';
+		write();
+
+		if (global.App && typeof global.App.applyTheme === 'function') {
+			global.App.applyTheme(Store.data.theme);
+		}
+	};
+
 	Store.lock = function () {
 		if (!Store.data) {
 			Store.load();

@@ -21,6 +21,27 @@
 			return SBEditor.render(Number(route.id));
 		}
 
+		// انواع محتوای همین سایت (نوشته، برگه، فیلم، خبر، …).
+		var typeList = [];
+
+		try {
+			var typesData = await API.get('/types');
+			typeList = (typesData.items || []).filter(function (item) {
+				return Number(item.count) > 0 || item.slug === 'post' || item.slug === 'page';
+			});
+		} catch (error) {
+			typeList = [];
+		}
+
+		if (!typeList.length) {
+			typeList = [{ slug: 'post', name: 'نوشته‌ها' }, { slug: 'page', name: 'برگه‌ها' }];
+		}
+
+		// اگر نوع انتخاب‌شده در این سایت نیست، برگرد به نوشته.
+		if (!typeList.some(function (item) { return item.slug === contentState.type; })) {
+			contentState.type = 'post';
+		}
+
 		var data = await API.get('/posts', {
 			type: contentState.type,
 			status: contentState.status,
@@ -38,13 +59,17 @@
 		];
 
 		var isPage = contentState.type === 'page';
+		var typeIcons = { post: 'pen', page: 'file', product: 'box' };
+		var currentType = typeList.filter(function (item) { return item.slug === contentState.type; })[0];
 
 		var html =
 			'<div class="content-hero">' +
-			'<div class="seg seg-block">' +
-			'<button data-type="post" class="' + (contentState.type === 'post' ? 'active' : '') + '">' + Icons.svg('pen', 16) + ' نوشته‌ها</button>' +
-			'<button data-type="page" class="' + (contentState.type === 'page' ? 'active' : '') + '">' + Icons.svg('file', 16) + ' برگه‌ها</button>' +
-			'</div>' +
+			'<div class="seg seg-block">' + typeList.map(function (item) {
+				return '<button data-type="' + UI.esc(item.slug) + '" class="' + (contentState.type === item.slug ? 'active' : '') + '">' +
+					Icons.svg(typeIcons[item.slug] || 'video', 16) + ' ' + UI.esc(item.name) +
+					(Number(item.count) ? ' <span class="type-count">' + UI.num(item.count) + '</span>' : '') +
+					'</button>';
+			}).join('') + '</div>' +
 			'<div class="search"><input class="input" id="content-search" placeholder="جست‌وجو در ' + (isPage ? 'برگه‌ها' : 'نوشته‌ها') + '" value="' + UI.esc(contentState.search) + '" /></div>' +
 			'<div class="seg">' + statuses.map(function (item) {
 				return '<button data-status="' + item.slug + '" class="' + (contentState.status === item.slug ? 'active' : '') + '">' + item.label + '</button>';
@@ -107,7 +132,7 @@
 
 		return {
 			html: html,
-			title: isPage ? 'برگه‌ها' : 'نوشته‌ها',
+			title: (currentType && currentType.name) || 'محتوا',
 			mount: function (root) {
 				root.querySelectorAll('[data-type]').forEach(function (button) {
 					button.addEventListener('click', function () {

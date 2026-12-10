@@ -209,6 +209,21 @@
 	 * @param {string} pin ورودی.
 	 * @returns {Promise<boolean>}
 	 */
+	/**
+	 * آیکون قفل: نام برداری یا ایموجی قدیمی.
+	 *
+	 * @param {string} name نام.
+	 * @param {string} fallback ایموجی پیش‌فرض.
+	 * @returns {string} HTML.
+	 */
+	function lockIcon(name, fallback) {
+		if (name && typeof global.Icons !== 'undefined' && global.Icons.has(name)) {
+			return global.Icons.svg(name, 30);
+		}
+
+		return name && !global.Icons ? name : fallback;
+	}
+
 	Lock.checkPin = async function (lock, pin) {
 		var result = await verify(lock, 'pin:' + pin);
 
@@ -511,7 +526,7 @@
 		root.innerHTML =
 			'<div class="lock-body">' +
 			'<div class="lock-head">' +
-			'<div class="lock-avatar">' + (opts.icon || '🔒') + '</div>' +
+			'<div class="lock-avatar">' + lockIcon(opts.icon, '🔒') + '</div>' +
 			'<h2>' + UI.esc(opts.title || 'رمز را وارد کنید') + '</h2>' +
 			(opts.subtitle ? '<p class="lock-sub">' + UI.esc(opts.subtitle) + '</p>' : '') +
 			'</div>' +
@@ -663,7 +678,7 @@
 		root.innerHTML =
 			'<div class="lock-body">' +
 			'<div class="lock-head">' +
-			'<div class="lock-avatar">' + (opts.icon || '✋') + '</div>' +
+			'<div class="lock-avatar">' + lockIcon(opts.icon, '✋') + '</div>' +
 			'<h2>' + UI.esc(opts.title || 'الگو را بکشید') + '</h2>' +
 			(opts.subtitle ? '<p class="lock-sub">' + UI.esc(opts.subtitle) + '</p>' : '') +
 			'</div>' +

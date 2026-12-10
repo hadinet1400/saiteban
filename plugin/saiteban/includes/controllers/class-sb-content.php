@@ -22,8 +22,7 @@ class SB_Content {
 	 */
 	public static function index( $request ) {
 		$paging = SB_REST::pagination( $request, 20, 50 );
-		$type   = (string) $request->get_param( 'type' );
-		$type   = in_array( $type, array( 'post', 'page' ), true ) ? $type : 'post';
+		$type   = self::safe_type( (string) $request->get_param( 'type' ) );
 
 		$status = (string) $request->get_param( 'status' );
 		$statuses = self::statuses_for( $status );
@@ -65,6 +64,61 @@ class SB_Content {
 				'per_page' => $paging['per_page'],
 			)
 		);
+	}
+
+	/**
+	 * نوع محتوای مجاز: نوشته، برگه و انواع عمومی ثبت‌شده (فیلم، خبر، …).
+	 *
+	 * @param string $type ورودی.
+	 * @return string
+	 */
+	private static function safe_type( $type ) {
+		$type = sanitize_key( $type );
+
+		if ( '' === $type ) {
+			return 'post';
+		}
+
+		$allowed = get_post_types( array( 'public' => true ), 'names' );
+		$allowed = array_values( array_diff( (array) $allowed, array( 'attachment', 'revision', 'nav_menu_item' ) ) );
+
+		return in_array( $type, $allowed, true ) ? $type : 'post';
+	}
+
+	/**
+	 * انواع محتوای قابل مدیریت در اپ.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response
+	 */
+	public static function types( $request ) {
+		$types = get_post_types(
+			array(
+				'public'  => true,
+				'show_ui' => true,
+			),
+			'objects'
+		);
+
+		$out = array();
+
+		foreach ( (array) $types as $slug => $type ) {
+			if ( in_array( $slug, array( 'attachment', 'revision', 'nav_menu_item', 'product' ), true ) ) {
+				continue;
+			}
+
+			$count = wp_count_posts( $slug );
+
+			$out[] = array(
+				'slug'  => $slug,
+				'name'  => (string) $type->labels->name,
+				'icon'  => (string) $type->menu_icon,
+				'count' => (int) ( isset( $count->publish ) ? $count->publish : 0 ),
+				'base'  => $slug === 'post' ? 'post' : ( $slug === 'page' ? 'page' : $slug ),
+			);
+		}
+
+		return rest_ensure_response( array( 'items' => $out ) );
 	}
 
 	/**
@@ -112,8 +166,7 @@ class SB_Content {
 	 */
 	public static function store( $request ) {
 		$data = self::payload( $request );
-		$type = (string) $request->get_param( 'type' );
-		$type = in_array( $type, array( 'post', 'page' ), true ) ? $type : 'post';
+		$type = self::safe_type( (string) $request->get_param( 'type' ) );
 
 		if ( '' === $data['post_title'] && '' === $data['post_content'] ) {
 			return SB_Auth::error( 'sb_empty', 'عنوان یا متن نوشته لازم است.', 400 );
@@ -295,6 +348,27 @@ class SB_Content {
 	}
 
 	/**
+	 * فهرست متاهای قابل ذخیره.
+	 *
+	 * @return array
+	 */
+	private static function meta_keys() {
+		return array(
+			'sb_year'     => 1,
+			'sb_rating'   => 1,
+			'sb_genre'    => 1,
+			'sb_source'   => 1,
+			'sb_subtitle' => 1,
+			'sb_duration' => 1,
+			'sb_quality'  => 1,
+			'sb_lead'     => 1,
+			'sb_location' => 1,
+			'sb_breaking' => 1,
+			'sb_brand'    => 1,
+		);
+	}
+
+	/**
 	 * فیلدهای تخصصی نوشته (سال، امتیاز، ژانر، منبع، زیرنویس).
 	 *
 	 * فقط کلیدهایی ذخیره می‌شوند که در درخواست آمده‌اند؛ مقدار خالی
@@ -310,6 +384,12 @@ class SB_Content {
 			'sb_genre'    => 'sanitize_text_field',
 			'sb_source'   => 'esc_url_raw',
 			'sb_subtitle' => 'sanitize_text_field',
+			'sb_duration' => 'sanitize_text_field',
+			'sb_quality'  => 'sanitize_text_field',
+			'sb_lead'     => 'sanitize_textarea_field',
+			'sb_location' => 'sanitize_text_field',
+			'sb_breaking' => 'sanitize_text_field',
+			'sb_brand'    => 'sanitize_text_field',
 		);
 
 		$source = $request->get_param( 'meta' );
@@ -424,7 +504,7 @@ class SB_Content {
 			$item['password']    = ! empty( $post->post_password );
 			$item['meta']        = array();
 
-			foreach ( array( 'sb_year', 'sb_rating', 'sb_genre', 'sb_source', 'sb_subtitle' ) as $key ) {
+			foreach ( array_keys( self::meta_keys() ) as $key ) {
 				$value = get_post_meta( $post->ID, $key, true );
 
 				if ( '' !== $value && null !== $value ) {

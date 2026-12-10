@@ -21,6 +21,29 @@
 		{ name: 'more', label: 'بیشتر', icon: 'menu' }
 	];
 
+	/**
+	 * اعمال تم اپ روی ریشه سند.
+	 *
+	 * @param {string} theme auto | light | dark
+	 */
+	App.applyTheme = function (theme) {
+		var root = document.documentElement;
+		var value = ['light', 'dark'].indexOf(theme) > -1 ? theme : '';
+
+		if (value) {
+			root.setAttribute('data-theme', value);
+		} else {
+			root.removeAttribute('data-theme');
+		}
+
+		var meta = document.querySelector('meta[name="theme-color"]');
+
+		if (meta) {
+			var dark = value === 'dark' || (!value && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+			meta.setAttribute('content', dark ? '#0b1120' : '#0f766e');
+		}
+	};
+
 	App.register = function (name, page) {
 		App.pages[name] = page;
 	};
@@ -780,7 +803,7 @@
 
 		if (blocked > 0) {
 			app.innerHTML = '<div class="auth-wrap"><div class="lock-body"><div class="lock-head">' +
-				'<div class="lock-avatar">⏳</div><h2>کمی صبر کنید</h2>' +
+				'<div class="lock-avatar">' + Icons.svg('clock', 30) + '</div><h2>کمی صبر کنید</h2>' +
 				'<p class="lock-sub" data-wait></p></div></div></div>';
 
 			var waitNode = app.querySelector('[data-wait]');
@@ -938,16 +961,18 @@
 			host.innerHTML =
 				'<div class="lock-body">' +
 				'<div class="lock-head">' +
-				'<div class="lock-avatar">🔐</div>' +
+				'<div class="lock-avatar">' + Icons.svg('lock', 30) + '</div>' +
 				'<h2>' + (options.firstRun ? 'یک قفل برای اپ بگذارید' : 'قفل اپ') + '</h2>' +
 				'<p class="lock-sub">' + UI.esc(site.name || '') + ' — هر بار باز کردن اپ از شما رمز می‌خواهد.</p>' +
 				'</div>' +
 
 				'<div class="lock-options">' +
-				'<button class="lock-option" data-type="pin"><span class="lo-icon">🔢</span><span class="lo-text"><strong>پین</strong><em>۴ تا ۶ رقم</em></span><span class="lo-arrow">›</span></button>' +
-				'<button class="lock-option" data-type="pattern"><span class="lo-icon">✋</span><span class="lo-text"><strong>الگو</strong><em>کشیدن روی ۹ نقطه</em></span><span class="lo-arrow">›</span></button>' +
-				'<button class="lock-option" data-type="bio" hidden><span class="lo-icon">👆</span><span class="lo-text"><strong>اثر انگشت / چهره</strong><em>با پین پشتیبان</em></span><span class="lo-arrow">›</span></button>' +
+				'<button class="lock-option" data-type="pin"><span class="lo-icon">' + Icons.svg('grid', 20) + '</span><span class="lo-text"><strong>پین عددی</strong><em>۴ تا ۶ رقم؛ ساده و سریع</em></span><span class="lo-arrow">' + Icons.svg('back', 18) + '</span></button>' +
+				'<button class="lock-option" data-type="pattern"><span class="lo-icon">' + Icons.svg('star', 20) + '</span><span class="lo-text"><strong>الگوی ۹ نقطه‌ای</strong><em>بدون نگاه‌کردن هم می‌شود کشید</em></span><span class="lo-arrow">' + Icons.svg('back', 18) + '</span></button>' +
+				'<button class="lock-option" data-type="bio" hidden><span class="lo-icon">' + Icons.svg('shield', 20) + '</span><span class="lo-text"><strong>اثر انگشت / چهره</strong><em>با پین پشتیبان برای مواقع لازم</em></span><span class="lo-arrow">' + Icons.svg('back', 18) + '</span></button>' +
 				'</div>' +
+
+				'<p class="tiny muted lock-note">این رمز فقط برای باز کردن همین برنامه است و ربطی به رمز وردپرس ندارد.</p>' +
 
 				(options.firstRun
 					? '<button class="btn btn-ghost btn-block" data-skip style="margin-top:14px">فعلاً بدون قفل</button>'
@@ -993,15 +1018,40 @@
 		}
 
 		function paintPin() {
+			// انتخاب طول پین: ۴ رقم سریع‌تر، ۶ رقم امن‌تر.
+			host.innerHTML =
+				'<div class="lock-body">' +
+				'<div class="lock-head">' +
+				'<div class="lock-avatar">' + Icons.svg('grid', 30) + '</div>' +
+				'<h2>طول پین را انتخاب کنید</h2>' +
+				'<p class="lock-sub">هر بار باز کردن اپ همین تعداد رقم می‌خواهید.</p>' +
+				'</div>' +
+				'<div class="lock-options">' +
+				'<button class="lock-option" data-len="4"><span class="lo-icon">4</span><span class="lo-text"><strong>۴ رقمی</strong><em>سریع‌تر، برای گوشی شخصی</em></span><span class="lo-arrow">' + Icons.svg('back', 18) + '</span></button>' +
+				'<button class="lock-option" data-len="6"><span class="lo-icon">6</span><span class="lo-text"><strong>۶ رقمی</strong><em>امن‌تر، پیشنهادی</em></span><span class="lo-arrow">' + Icons.svg('back', 18) + '</span></button>' +
+				'</div>' +
+				'<button class="btn btn-ghost btn-block" data-back style="margin-top:14px">بازگشت</button>' +
+				'</div>';
+
+			host.querySelectorAll('[data-len]').forEach(function (button) {
+				button.addEventListener('click', function () {
+					startPin(Number(button.getAttribute('data-len')));
+				});
+			});
+
+			host.querySelector('[data-back]').addEventListener('click', paintChoose);
+		}
+
+		function startPin(length) {
 			var first = '';
 
 			Lock.renderPinPad(host, {
 				title: 'پین جدید را وارد کنید',
-				subtitle: '۴ تا ۶ رقم، بعد «تأیید» را بزنید',
-				length: 6,
-				min: 4,
+				subtitle: length + ' رقم، بعد «تأیید» را بزنید',
+				length: length,
+				min: length,
 				confirm: true,
-				icon: '🔢',
+				icon: 'pin',
 				onSubmit: function (value) {
 					first = value;
 
@@ -1009,8 +1059,9 @@
 						Lock.renderPinPad(host, {
 							title: 'پین را دوباره وارد کنید',
 							subtitle: 'برای اطمینان',
-							length: first.length,
-							icon: '🔢',
+							length: length,
+							min: length,
+							icon: 'pin',
 							wrongMessage: 'تکرار پین مطابقت ندارد',
 							onSubmit: async function (second) {
 								if (second !== first) {
@@ -1071,7 +1122,7 @@
 				length: 6,
 				min: 4,
 				confirm: true,
-				icon: '👆',
+				icon: 'pin',
 				onSubmit: async function (pin) {
 					var useNative = Lock.hasNativeBridge();
 					var lock;
@@ -1177,7 +1228,11 @@
 		App.session = data.session;
 
 		var site = data.session.site;
-		var counts = data.session.counts || {};
+
+		// شمارش‌ها از پاسخ /stats می‌آید؛ اگر نبود از نشست.
+		// (نسخه‌های قبلی کلیدهای آمار را نداشتند و همه صفر می‌شدند.)
+		var counts = data.stats || data.session.counts || {};
+		var visits = data.visits || null;
 		var woo = data.woo;
 		var health = data.health;
 		var user = data.session.user || {};
@@ -1217,9 +1272,16 @@
 			{ label: 'رسانه', value: counts.media || 0, icon: 'image', nav: 'media' }
 		];
 
-		if (typeof counts.products !== 'undefined') {
+		if (typeof counts.products !== 'undefined' && Number(counts.products) > 0) {
 			stats.push({ label: 'محصول', value: counts.products || 0, icon: 'box', nav: 'products' });
 		}
+
+		// انواع سفارشی محتوا (فیلم، سریال، خبر، …) هم شمرده می‌شوند.
+		(Array.isArray(counts.post_types) ? counts.post_types : []).forEach(function (type) {
+			if (Number(type.count) > 0) {
+				stats.push({ label: type.name, value: type.count, icon: 'video', nav: 'content' });
+			}
+		});
 
 		stats.push({ label: 'کاربر', value: counts.users || 0, icon: 'users', nav: 'users' });
 
@@ -1227,9 +1289,38 @@
 			return '<button class="stat-card" data-nav="' + item.nav + '">' +
 				'<span class="stat-icon">' + Icons.svg(item.icon, 20) + '</span>' +
 				'<span class="stat-value">' + UI.num(item.value) + '</span>' +
-				'<span class="stat-label">' + item.label + '</span>' +
+				'<span class="stat-label">' + UI.esc(item.label) + '</span>' +
 				'</button>';
 		}).join('') + '</section>';
+
+		/* ---------- آمار بازدید ---------- */
+		if (visits && visits.available) {
+			var todayVisits = Number(visits.today || 0);
+			var yesterdayVisits = Number(visits.yesterday || 0);
+			var vdelta = yesterdayVisits > 0 ? Math.round(((todayVisits - yesterdayVisits) / yesterdayVisits) * 100) : 0;
+			var maxVisit = Math.max.apply(null, (visits.series || [0]).concat([1]));
+
+			html += '<div class="card visit-card">' +
+				'<div class="card-title">' + Icons.svg('chart', 17) + ' بازدید سایت</div>' +
+				'<div class="visit-head">' +
+				'<div class="visit-big"><span class="visit-num">' + UI.num(todayVisits) + '</span>' +
+				'<span class="tiny muted">بازدید امروز</span></div>' +
+				'<div class="visit-side">' +
+				'<div class="tiny"><span class="muted">یکتا: </span><strong>' + UI.num(visits.today_uniq || 0) + '</strong></div>' +
+				'<div class="tiny"><span class="muted">۷ روز: </span><strong>' + UI.num(visits.week || 0) + '</strong></div>' +
+				'<div class="tiny"><span class="muted">کل: </span><strong>' + UI.num(visits.total || 0) + '</strong></div>' +
+				'</div>' +
+				'</div>' +
+				(yesterdayVisits > 0
+					? '<div class="visit-delta ' + (vdelta >= 0 ? 'up' : 'down') + '">' + (vdelta >= 0 ? '▲ ' : '▼ ') + UI.num(Math.abs(vdelta)) + '٪ نسبت به دیروز</div>'
+					: '') +
+				'<div class="visit-bars">' + (visits.series || []).map(function (value, index) {
+					var height = Math.max(4, Math.round((Number(value) / maxVisit) * 100));
+					return '<div class="visit-bar" title="' + UI.num(value) + '"><span style="height:' + height + '%"></span>' +
+						'<em>' + UI.esc((visits.labels || [])[index] || '') + '</em></div>';
+				}).join('') + '</div>' +
+				'</div>';
+		}
 
 		/* ---------- کارهای امروز ---------- */
 		var todos = [];
@@ -1621,6 +1712,8 @@
 		registerWorker();
 
 		Store.load();
+
+		App.applyTheme(Store.theme());
 
 		var site = Store.active();
 

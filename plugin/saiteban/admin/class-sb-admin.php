@@ -107,6 +107,9 @@ class SB_Admin {
 			return;
 		}
 
+		// مسیرهای افزونه که از فعال‌سازی عقب افتاده‌اند.
+		SB_Install::maybe_finish_activation();
+
 		if ( get_transient( 'sb_routes_checked' ) ) {
 			return;
 		}

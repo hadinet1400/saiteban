@@ -53,6 +53,7 @@ class SB_REST {
 			array( 'PUT', '/posts/(?P<id>\d+)', array( 'SB_Content', 'update' ), 'write', 'content' ),
 			array( 'DELETE', '/posts/(?P<id>\d+)', array( 'SB_Content', 'destroy' ), 'write', 'content' ),
 			array( 'GET', '/terms', array( 'SB_Content', 'terms' ), 'read', 'content' ),
+			array( 'GET', '/types', array( 'SB_Content', 'types' ), 'read', 'content' ),
 
 			// رسانه.
 			array( 'GET', '/media', array( 'SB_Media', 'index' ), 'read', 'media' ),
@@ -130,6 +131,10 @@ class SB_REST {
 
 			// نسخه اپ اندروید که همین افزونه سرو می‌کند (برای پیشنهاد به‌روزرسانی).
 			array( 'GET', '/app', array( __CLASS__, 'app_info' ), 'read' ),
+
+			// آمار محتوا، بازدید و مشخصات نوع سایت.
+			array( 'GET', '/stats', array( __CLASS__, 'stats' ), 'read' ),
+			array( 'GET', '/stats/visits', array( __CLASS__, 'stats_visits' ), 'read' ),
 		);
 
 		foreach ( $routes as $route ) {
@@ -302,6 +307,34 @@ class SB_REST {
 	}
 
 	/**
+	 * آمار سایت.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response
+	 */
+	public static function stats( $request ) {
+		$fresh = filter_var( $request->get_param( 'fresh' ), FILTER_VALIDATE_BOOLEAN );
+
+		return rest_ensure_response(
+			array(
+				'counts'  => SB_Stats::counts( $fresh ),
+				'visits'  => SB_Stats::visits(),
+				'profile' => SB_Stats::site_profile(),
+			)
+		);
+	}
+
+	/**
+	 * آمار بازدید تنها (برای نمودار).
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response
+	 */
+	public static function stats_visits( $request ) {
+		return rest_ensure_response( SB_Stats::visits() );
+	}
+
+	/**
 	 * پاسخ سلامت عمومی.
 	 *
 	 * @return WP_REST_Response
@@ -383,6 +416,8 @@ class SB_REST {
 			'modules'      => self::active_modules(),
 			'counts'       => self::badge_counts(),
 			'license'      => SB_License::status(),
+			'profile'      => SB_Stats::site_profile(),
+			'module_report' => SB_Settings::modules_report(),
 			'capabilities' => array(
 				'scope' => $device['scope'] ?? 'read',
 			),
@@ -431,6 +466,15 @@ class SB_REST {
 	}
 
 	/**
+	 * گزارش کامل بخش‌ها برای صفحه تنظیمات اپ.
+	 *
+	 * @return array
+	 */
+	public static function modules_report() {
+		return SB_Settings::modules_report();
+	}
+
+	/**
 	 * شمارنده‌های نشان (badge).
 	 *
 	 * @return array
@@ -438,26 +482,15 @@ class SB_REST {
 	public static function badge_counts() {
 		global $wpdb;
 
-		$pending_comments = (int) $wpdb->get_var( "SELECT COUNT(comment_ID) FROM {$wpdb->comments} WHERE comment_approved = '0'" );
+		// شمارش‌های واقعی سایت (نوشته، برگه، رسانه، کاربر، دیدگاه، محصول…).
+		// این‌ها همان کلیدهایی هستند که داشبورد اپ می‌خواند.
+		$counts = SB_Stats::counts();
 
-		$counts = array(
-			'comments_pending'     => $pending_comments,
-			'notifications_unread' => (int) $wpdb->get_var( 'SELECT COUNT(id) FROM ' . SB_Install::table( 'notifications' ) . ' WHERE is_read = 0' ),
-			'updates'              => (int) get_option( 'saiteban_last_update_count', 0 ),
-			'orders_pending'       => 0,
-		);
+		$counts['notifications_unread'] = (int) $wpdb->get_var( 'SELECT COUNT(id) FROM ' . SB_Install::table( 'notifications' ) . ' WHERE is_read = 0' );
+		$counts['updates']              = (int) get_option( 'saiteban_last_update_count', 0 );
 
-		if ( SB_Settings::module_enabled( 'woo' ) ) {
-			$result = wc_get_orders(
-				array(
-					'limit'    => 1,
-					'status'   => array( 'processing', 'on-hold' ),
-					'paginate' => true,
-					'return'   => 'objects',
-				)
-			);
-
-			$counts['orders_pending'] = isset( $result->total ) ? (int) $result->total : 0;
+		if ( ! SB_Settings::module_enabled( 'woo' ) ) {
+			$counts['orders_pending'] = 0;
 		}
 
 		return $counts;
@@ -480,6 +513,9 @@ class SB_REST {
 			'content'   => array(
 				'recent' => self::recent_posts(),
 			),
+			'stats'     => SB_Stats::counts(),
+			'visits'    => SB_Stats::visits(),
+			'profile'   => SB_Stats::site_profile(),
 			'notifications' => SB_Feed::recent( 8 ),
 			'updated_at'    => gmdate( 'c' ),
 		);

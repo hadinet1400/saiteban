@@ -1,0 +1,511 @@
+<?php
+/**
+ * آمار سایت برای اپ.
+ *
+ * چرا این کلاس؟
+ * شمارش‌ها قبلاً در badge_counts با کلیدهای دیگری برگردانده می‌شدند و
+ * داشبورد اپ دنبال posts/pages/media/users می‌گشت؛ نتیجه این بود که
+ * همه میله‌های آمار «۰» نشان می‌دادند.
+ *
+ * این کلاس:
+ *   ۱. همه شمارش‌ها را با کلیدهای یکسان و درست می‌دهد.
+ *   ۲. نتیجه را ۵ دقیقه کش می‌کند تا هر باز کردن اپ کوئری سنگین نزند.
+ *   ۳. آمار بازدید دارد: بازدید امروز، دیروز، ۷ روز، کل، و بازدیدکننده یکتا.
+ *
+ * @package Siteban
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * آمار محتوا و بازدید.
+ */
+class SB_Stats {
+
+	const CACHE_KEY = 'sb_stats_cache';
+	const CACHE_TTL = 300;
+	const VISIT_TABLE_VERSION = '1';
+
+	/**
+	 * هوک‌ها.
+	 */
+	public static function init() {
+		// شمارش بازدید صفحه‌های عمومی سایت (نه اپ و نه پیشخوان).
+		add_action( 'template_redirect', array( __CLASS__, 'track_visit' ), 99 );
+
+		// شمارش‌ها بلافاصله بعد از تغییر محتوا تازه شوند.
+		foreach ( array( 'save_post', 'deleted_post', 'trashed_post', 'untrashed_post', 'wp_insert_comment', 'edit_comment', 'deleted_comment', 'profile_update', 'user_register', 'deleted_user', 'created_term', 'edited_term', 'delete_term' ) as $hook ) {
+			add_action( $hook, array( __CLASS__, 'flush' ) );
+		}
+	}
+
+	/**
+	 * ساخت جدول بازدید در صورت نبود.
+	 */
+	public static function ensure_table() {
+		global $wpdb;
+
+		if ( self::VISIT_TABLE_VERSION === get_option( 'sb_visits_table', '' ) ) {
+			return;
+		}
+
+		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+
+		$table   = SB_Install::table( 'visits' );
+		$charset = $wpdb->get_charset_collate();
+
+		dbDelta(
+			"CREATE TABLE {$table} (
+				id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+				day date NOT NULL,
+				views bigint(20) unsigned NOT NULL DEFAULT 0,
+				visitors bigint(20) unsigned NOT NULL DEFAULT 0,
+				PRIMARY KEY  (id),
+				UNIQUE KEY day (day)
+			) {$charset};"
+		);
+
+		update_option( 'sb_visits_table', self::VISIT_TABLE_VERSION, false );
+	}
+
+	/**
+	 * شمارش یک بازدید.
+	 */
+	public static function track_visit() {
+		if ( is_admin() || is_user_logged_in() || wp_doing_ajax() || wp_doing_cron() ) {
+			return;
+		}
+
+		// درخواست‌های REST و فید و اپ حساب نمی‌شوند.
+		if ( defined( 'REST_REQUEST' ) && REST_REQUEST ) {
+			return;
+		}
+
+		if ( get_query_var( 'saiteban_app' ) || isset( $_GET['saiteban_api'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			return;
+		}
+
+		if ( is_feed() || is_robots() || is_trackback() || is_preview() || is_404() ) {
+			return;
+		}
+
+		// فقط بازدید صفحه واقعی (نوشته/برگه/آرشیو).
+		if ( ! is_singular() && ! is_home() && ! is_archive() ) {
+			return;
+		}
+
+		// ربات‌ها را نشمار.
+		$ua = isset( $_SERVER['HTTP_USER_AGENT'] ) ? strtolower( sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) ) : '';
+
+		if ( '' === $ua || preg_match( '/bot|crawl|spider|slurp|bing|yandex|baidu|facebookexternalhit|curl|wget|python|monitor/i', $ua ) ) {
+			return;
+		}
+
+		global $wpdb;
+		self::ensure_table();
+
+		$day = current_time( 'Y-m-d' );
+		$key = 'sb_visitor_' . md5( self::visitor_hash() );
+		$new = ! get_transient( $key );
+
+		set_transient( $key, 1, DAY_IN_SECONDS );
+
+		$table = SB_Install::table( 'visits' );
+		$wpdb->query(
+			$wpdb->prepare(
+				"INSERT INTO {$table} (day, views, visitors) VALUES (%s, 1, %d)
+				ON DUPLICATE KEY UPDATE views = views + 1, visitors = visitors + %d",
+				$day,
+				$new ? 1 : 0,
+				$new ? 1 : 0
+			)
+		);
+	}
+
+	/**
+	 * هش ناشناس بازدیدکننده (بدون ذخیره IP خام).
+	 *
+	 * @return string
+	 */
+	private static function visitor_hash() {
+		$ip  = SB_Auth::client_ip();
+		$ua  = isset( $_SERVER['HTTP_USER_AGENT'] ) ? (string) wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) : '';
+		$url = home_url( '/' );
+
+		// روز در هش می‌آید تا هویت ثابت ردیابی نشود.
+		return wp_hash( $ip . '|' . $ua . '|' . $url . '|' . current_time( 'Y-m-d' ) );
+	}
+
+	/**
+	 * شمارش‌های محتوا.
+	 *
+	 * @param bool $fresh نادیده گرفتن کش.
+	 * @return array
+	 */
+	public static function counts( $fresh = false ) {
+		if ( ! $fresh ) {
+			$cached = get_transient( self::CACHE_KEY );
+
+			if ( is_array( $cached ) && ! empty( $cached['counts'] ) ) {
+				return $cached['counts'];
+			}
+		}
+
+		global $wpdb;
+
+		$post   = wp_count_posts( 'post' );
+		$page   = wp_count_posts( 'page' );
+		$comm   = wp_count_comments();
+
+		$users = function_exists( 'count_users' ) ? count_users() : array( 'total_users' => 0 );
+
+		$counts = array(
+			'posts'            => (int) $post->publish,
+			'pages'            => (int) $page->publish,
+			'drafts'           => (int) $post->draft + (int) $page->draft + (int) $post->pending + (int) $page->pending,
+			'scheduled'        => (int) $post->future + (int) $page->future,
+			'posts_total'      => (int) $post->publish + (int) $post->draft + (int) $post->pending + (int) $post->future + (int) $post->private,
+			'pages_total'      => (int) $page->publish + (int) $page->draft + (int) $page->pending + (int) $page->future + (int) $page->private,
+			'media'            => (int) $wpdb->get_var( "SELECT COUNT(ID) FROM {$wpdb->posts} WHERE post_type = 'attachment' AND post_status <> 'trash'" ),
+			'users'            => (int) ( isset( $users['total_users'] ) ? $users['total_users'] : 0 ),
+			'comments'         => (int) $comm->approved,
+			'comments_pending' => (int) $comm->moderated,
+			'comments_spam'    => (int) $comm->spam,
+			'categories'       => (int) wp_count_terms( array( 'taxonomy' => 'category', 'hide_empty' => false ) ),
+		);
+
+		if ( is_wp_error( $counts['categories'] ) ) {
+			$counts['categories'] = 0;
+		}
+
+		$tags = wp_count_terms( array( 'taxonomy' => 'post_tag', 'hide_empty' => false ) );
+		$counts['tags'] = is_wp_error( $tags ) ? 0 : (int) $tags;
+
+		// ووکامرس.
+		if ( class_exists( 'WooCommerce' ) ) {
+			$counts['products'] = (int) $wpdb->get_var( "SELECT COUNT(ID) FROM {$wpdb->posts} WHERE post_type = 'product' AND post_status = 'publish'" );
+			$counts['products_total'] = (int) $wpdb->get_var( "SELECT COUNT(ID) FROM {$wpdb->posts} WHERE post_type = 'product' AND post_status <> 'trash'" );
+
+			if ( function_exists( 'wc_get_orders' ) ) {
+				$pending = wc_get_orders(
+					array(
+						'limit'    => 1,
+						'status'   => array( 'processing', 'on-hold' ),
+						'paginate' => true,
+						'return'   => 'ids',
+					)
+				);
+
+				$counts['orders_pending'] = isset( $pending->total ) ? (int) $pending->total : 0;
+
+				$all = wc_get_orders(
+					array(
+						'limit'    => 1,
+						'paginate' => true,
+						'return'   => 'ids',
+					)
+				);
+
+				$counts['orders'] = isset( $all->total ) ? (int) $all->total : 0;
+			}
+		} else {
+			$counts['products'] = 0;
+		}
+
+		// انواع سفارشی محتوا (فیلم، سریال، خبر، محصول و…).
+		$counts['post_types'] = self::custom_post_types();
+
+		set_transient(
+			self::CACHE_KEY,
+			array(
+				'counts' => $counts,
+				'time'   => time(),
+			),
+			self::CACHE_TTL
+		);
+
+		return $counts;
+	}
+
+	/**
+	 * انواع سفارشی محتوای عمومی.
+	 *
+	 * @return array
+	 */
+	public static function custom_post_types() {
+		$out = array();
+
+		$types = get_post_types(
+			array(
+				'public'  => true,
+				'show_ui' => true,
+			),
+			'objects'
+		);
+
+		foreach ( (array) $types as $slug => $type ) {
+			if ( in_array( $slug, array( 'post', 'page', 'attachment', 'product', 'revision', 'nav_menu_item' ), true ) ) {
+				continue;
+			}
+
+			$out[] = array(
+				'slug'  => $slug,
+				'name'  => (string) $type->labels->name,
+				'count' => (int) wp_count_posts( $slug )->publish,
+			);
+		}
+
+		return $out;
+	}
+
+	/**
+	 * آمار بازدید.
+	 *
+	 * @return array
+	 */
+	public static function visits() {
+		global $wpdb;
+
+		self::ensure_table();
+
+		$table = SB_Install::table( 'visits' );
+
+		$today     = current_time( 'Y-m-d' );
+		$yesterday = gmdate( 'Y-m-d', strtotime( $today . ' -1 day' ) );
+		$week_ago  = gmdate( 'Y-m-d', strtotime( $today . ' -6 days' ) );
+
+		$row = $wpdb->get_row(
+			$wpdb->prepare( "SELECT views, visitors FROM {$table} WHERE day = %s", $today ),
+			ARRAY_A
+		);
+
+		$y_row = $wpdb->get_row(
+			$wpdb->prepare( "SELECT views FROM {$table} WHERE day = %s", $yesterday ),
+			ARRAY_A
+		);
+
+		$week = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT COALESCE(SUM(views),0) AS views, COALESCE(SUM(visitors),0) AS visitors FROM {$table} WHERE day >= %s",
+				$week_ago
+			),
+			ARRAY_A
+		);
+
+		$total = $wpdb->get_row(
+			"SELECT COALESCE(SUM(views),0) AS views, COALESCE(SUM(visitors),0) AS visitors FROM {$table}",
+			ARRAY_A
+		);
+
+		$chart = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT day, views FROM {$table} WHERE day >= %s ORDER BY day ASC",
+				$week_ago
+			),
+			ARRAY_A
+		);
+
+		$series = array();
+
+		for ( $i = 6; $i >= 0; $i-- ) {
+			$day = gmdate( 'Y-m-d', strtotime( $today . ' -' . $i . ' days' ) );
+			$series[ $day ] = 0;
+		}
+
+		foreach ( (array) $chart as $point ) {
+			if ( isset( $series[ $point['day'] ] ) ) {
+				$series[ $point['day'] ] = (int) $point['views'];
+			}
+		}
+
+		// روزهایی که بازدیدی نداشته‌اند هم در نمودار باشند.
+		$labels = array();
+		foreach ( array_keys( $series ) as $day ) {
+			$labels[] = wp_date( 'j M', strtotime( $day ) );
+		}
+
+		return array(
+			'available'  => true,
+			'today'      => (int) ( $row ? $row['views'] : 0 ),
+			'today_uniq' => (int) ( $row ? $row['visitors'] : 0 ),
+			'yesterday'  => (int) ( $y_row ? $y_row['views'] : 0 ),
+			'week'       => (int) ( $week ? $week['views'] : 0 ),
+			'week_uniq'  => (int) ( $week ? $week['visitors'] : 0 ),
+			'total'      => (int) ( $total ? $total['views'] : 0 ),
+			'total_uniq' => (int) ( $total ? $total['visitors'] : 0 ),
+			'series'     => array_values( $series ),
+			'labels'     => $labels,
+		);
+	}
+
+	/**
+	 * مشخصات نوع سایت تا اپ بداند چه فیلدهایی نشان دهد.
+	 *
+	 * «فیلم» و «خبر» فیلدهای متفاوتی دارند؛ به‌جای حدس زدن از نام سایت،
+	 * از ساختار واقعی وردپرس استفاده می‌کنیم: نوع‌های سفارشی محتوا،
+	 * دسته‌های موجود و افزونه‌های فعال.
+	 *
+	 * @return array
+	 */
+	public static function site_profile() {
+		$cached = get_transient( 'sb_site_profile' );
+
+		if ( is_array( $cached ) ) {
+			return $cached;
+		}
+
+		$types = self::custom_post_types();
+		$has   = array();
+
+		foreach ( $types as $type ) {
+			$has[] = $type['slug'];
+		}
+
+		$is_video = (bool) array_intersect( $has, array( 'movie', 'movies', 'film', 'films', 'video', 'videos', 'series', 'tv_show', 'episode' ) )
+			|| class_exists( 'WP_Movie_Manager' )
+			|| defined( 'DOO_PLAY_PLUGIN' );
+
+		$is_news = (bool) preg_grep( '/news|خبر/i', array_column( self::top_categories(), 'name' ) )
+			|| class_exists( 'WP_News' );
+
+		$is_shop = class_exists( 'WooCommerce' );
+
+		$kind = 'blog';
+
+		if ( $is_video ) {
+			$kind = 'video';
+		} elseif ( $is_news ) {
+			$kind = 'news';
+		} elseif ( $is_shop && ! empty( $types ) ) {
+			$kind = 'shop';
+		}
+
+		$profile = array(
+			'kind'          => $kind,
+			'label'         => array(
+				'video' => 'سایت فیلم و سریال',
+				'news'  => 'سایت خبری',
+				'shop'  => 'فروشگاه',
+				'blog'  => 'سایت نوشتاری',
+			)[ $kind ],
+			'post_types'    => $types,
+			'categories'    => self::top_categories(),
+			'tags_enabled'  => (bool) taxonomy_exists( 'post_tag' ),
+			// فیلدهای فرم بر اساس نوع سایت.
+			'fields'        => self::fields_for( $kind ),
+			'plugins'       => self::relevant_plugins(),
+		);
+
+		set_transient( 'sb_site_profile', $profile, HOUR_IN_SECONDS );
+
+		return $profile;
+	}
+
+	/**
+	 * فیلدهای فرم برای هر نوع سایت.
+	 *
+	 * @param string $kind نوع.
+	 * @return array
+	 */
+	private static function fields_for( $kind ) {
+		$base = array( 'excerpt', 'featured', 'categories', 'tags' );
+
+		switch ( $kind ) {
+			case 'video':
+				return array_merge( $base, array( 'year', 'genre', 'rating', 'duration', 'source', 'subtitle', 'quality' ) );
+
+			case 'news':
+				return array_merge( $base, array( 'lead', 'source', 'location', 'breaking' ) );
+
+			case 'shop':
+				return array_merge( $base, array( 'price', 'brand' ) );
+
+			default:
+				return $base;
+		}
+	}
+
+	/**
+	 * پرکاربردترین دسته‌ها.
+	 *
+	 * @return array
+	 */
+	private static function top_categories() {
+		$terms = get_terms(
+			array(
+				'taxonomy'   => 'category',
+				'orderby'    => 'count',
+				'order'      => 'DESC',
+				'number'     => 40,
+				'hide_empty' => false,
+			)
+		);
+
+		$out = array();
+
+		if ( ! is_wp_error( $terms ) ) {
+			foreach ( $terms as $term ) {
+				$out[] = array(
+					'id'     => (int) $term->term_id,
+					'name'   => $term->name,
+					'slug'   => $term->slug,
+					'count'  => (int) $term->count,
+					'parent' => (int) $term->parent,
+				);
+			}
+		}
+
+		return $out;
+	}
+
+	/**
+	 * افزونه‌های مرتبط با محتوا که در سایت فعال‌اند.
+	 *
+	 * @return array
+	 */
+	private static function relevant_plugins() {
+		$detect = array(
+			'woocommerce/woocommerce.php'        => 'woocommerce',
+			'seo-by-rank-math/rank-math.php'     => 'rankmath',
+			'wordpress-seo/wp-seo.php'           => 'yoast',
+			'elementor/elementor.php'            => 'elementor',
+			'js_composer/js_composer.php'        => 'wpbakery',
+			'advanced-custom-fields/acf.php'     => 'acf',
+			'advanced-custom-fields-pro/acf.php' => 'acf',
+			'cmb2/init.php'                      => 'cmb2',
+			'polylang/polylang.php'              => 'polylang',
+			'sitepress-multilingual-cms/sitepress.php' => 'wpml',
+		);
+
+		$active = (array) get_option( 'active_plugins', array() );
+		$out    = array();
+
+		foreach ( $detect as $file => $slug ) {
+			if ( in_array( $file, $active, true ) ) {
+				$out[] = $slug;
+			}
+		}
+
+		if ( is_multisite() ) {
+			$network = (array) get_site_option( 'active_sitewide_plugins', array() );
+
+			foreach ( $detect as $file => $slug ) {
+				if ( isset( $network[ $file ] ) && ! in_array( $slug, $out, true ) ) {
+					$out[] = $slug;
+				}
+			}
+		}
+
+		return array_values( array_unique( $out ) );
+	}
+
+	/**
+	 * پاک‌کردن کش آمار (بعد از ساخت/حذف نوشته).
+	 */
+	public static function flush() {
+		delete_transient( self::CACHE_KEY );
+		delete_transient( 'sb_site_profile' );
+	}
+}

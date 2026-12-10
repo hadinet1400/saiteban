@@ -31,13 +31,13 @@ class SB_Install {
 		update_option( 'saiteban_db_version', self::DB_VERSION, false );
 		update_option( 'saiteban_version', SAITEBAN_VERSION, false );
 
-		// فعال‌سازی بعد از init اجرا می‌شود، پس بازسازی مسیرها اینجا امن است.
-		if ( isset( $GLOBALS['wp_rewrite'] ) && is_object( $GLOBALS['wp_rewrite'] ) ) {
-			SB_App::add_rewrite_rules();
-			SB_Connect::rewrite_rules();
-			flush_rewrite_rules();
-			update_option( 'saiteban_routes_at', time(), false );
-		}
+		// flush_rewrite_rules در فعال‌سازی می‌تواند چند ثانیه طول بکشد و
+		// صفحه «افزونه فعال شد» را معطل کند. فقط علامت می‌زنیم و در اولین
+		// بازدید پیشخوان (که کاربر منتظر آن نیست) انجام می‌شود.
+		update_option( 'saiteban_routes_pending', 1, false );
+
+		// بازدید اول پیشخوان خیلی سبک‌تر از فعال‌سازی است.
+		delete_transient( 'sb_stats_cache' );
 	}
 
 	/**
@@ -161,6 +161,19 @@ class SB_Install {
 		if ( ! wp_next_scheduled( self::CRON_HOOK ) ) {
 			wp_schedule_event( time() + 300, 'daily', self::CRON_HOOK );
 		}
+	}
+
+	/**
+	 * اگر فعال‌سازی بازسازی مسیرها را نیمه‌کاره گذاشت، در پیشخوان انجامش بده.
+	 */
+	public static function maybe_finish_activation() {
+		if ( ! get_option( 'saiteban_routes_pending' ) ) {
+			return;
+		}
+
+		delete_option( 'saiteban_routes_pending' );
+
+		self::refresh_rewrite_rules();
 	}
 
 	/**

@@ -649,13 +649,40 @@
 		var events = config.events || [];
 		var selectedEvents = config.telegram.events || [];
 
+		var themes = [
+			{ slug: 'auto', label: 'خودکار', sub: 'مطابق گوشی' },
+			{ slug: 'light', label: 'روشن', sub: 'همیشه سفید' },
+			{ slug: 'dark', label: 'تیره', sub: 'همیشه شب' }
+		];
+
+		var currentTheme = Store.theme();
+
 		var html =
 			'<div class="card">' +
-			'<div class="card-title">بخش‌های اپ</div>' +
+			'<div class="card-title">' + Icons.svg('sparkle', 17) + ' ظاهر برنامه</div>' +
+			'<div class="theme-grid">' + themes.map(function (item) {
+				return '<button class="theme-choice ' + (currentTheme === item.slug ? 'active' : '') + '" data-theme="' + item.slug + '">' +
+					'<span class="theme-swatch ' + item.slug + '"></span>' +
+					'<strong>' + item.label + '</strong>' +
+					'<span class="tiny">' + item.sub + '</span>' +
+					'</button>';
+			}).join('') + '</div>' +
+			'</div>' +
+
+			'<div class="card">' +
+			'<div class="card-title">' + Icons.svg('grid', 17) + ' بخش‌های اپ</div>' +
+			'<p class="tiny muted" style="margin-bottom:8px">این بخش‌ها از خود سایت خوانده می‌شوند؛ اگر افزونه‌ای روی سایت فعال نباشد، بخشش هم نمایش داده نمی‌شود.</p>' +
 			Object.keys(moduleLabels).map(function (key) {
-				return '<label class="row-between small" style="padding:8px 0;border-bottom:1px dashed var(--line)">' +
+				var report = (App.session && App.session.module_report && App.session.module_report[key]) || {};
+				var unavailable = report.available === false;
+
+				return '<label class="row-between small" style="padding:8px 0;border-bottom:1px dashed var(--line);' + (unavailable ? 'opacity:.55' : '') + '">' +
+					'<span style="display:flex;flex-direction:column;gap:2px">' +
 					'<span>' + moduleLabels[key] + '</span>' +
-					'<input type="checkbox" data-module="' + key + '"' + (config.modules[key] ? ' checked' : '') + (canAdmin ? '' : ' disabled') + ' />' +
+					(unavailable && report.reason ? '<span class="tiny muted">' + UI.esc(report.reason) + '</span>' : '') +
+					'</span>' +
+					'<input type="checkbox" data-module="' + key + '"' + (config.modules[key] ? ' checked' : '') +
+					(unavailable || !canAdmin ? ' disabled' : '') + ' />' +
 					'</label>';
 			}).join('') +
 			'</div>' +
@@ -705,6 +732,19 @@
 			title: 'تنظیمات',
 			back: true,
 			mount: function (root) {
+				root.querySelectorAll('[data-theme]').forEach(function (button) {
+					button.addEventListener('click', function () {
+						var value = button.getAttribute('data-theme');
+
+						Store.setTheme(value);
+
+						root.querySelectorAll('[data-theme]').forEach(function (node) {
+							node.classList.toggle('active', node === button);
+						});
+
+						UI.toast('ظاهر برنامه عوض شد', 'ok');
+					});
+				});
 				if (canAdmin) {
 					loadDevices(root);
 

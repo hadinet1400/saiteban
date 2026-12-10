@@ -108,6 +108,102 @@
 		return Math.max(1, Math.round(wordCount(text) / 200));
 	}
 
+	/* ---------- فیلدهای هر نوع سایت ---------- */
+
+	/**
+	 * تعریف فیلدهای ممکن. کلید هر فیلد با نام متا در سرور یکی است.
+	 */
+	var FIELD_DEFS = {
+		excerpt:  { label: 'لید / خلاصه', type: 'textarea', key: 'post-excerpt', placeholder: 'یک یا دو جمله که در فهرست و شبکه‌های اجتماعی دیده می‌شود', wide: true },
+		year:     { label: 'سال ساخت / رویداد', type: 'text', key: 'meta-year', meta: 'sb_year', placeholder: '۱۴۰۳' },
+		genre:    { label: 'ژانر / موضوع', type: 'text', key: 'meta-genre', meta: 'sb_genre', placeholder: 'اکشن، درام، خبری…' },
+		rating:   { label: 'امتیاز (۰ تا ۱۰)', type: 'text', key: 'meta-rating', meta: 'sb_rating', placeholder: '۸.۵' },
+		duration: { label: 'مدت زمان', type: 'text', key: 'meta-duration', meta: 'sb_duration', placeholder: '۱ ساعت و ۴۵ دقیقه' },
+		quality:  { label: 'کیفیت', type: 'text', key: 'meta-quality', meta: 'sb_quality', placeholder: '1080p / BluRay' },
+		source:   { label: 'لینک تماشا / منبع', type: 'text', key: 'meta-source', meta: 'sb_source', placeholder: 'https://', ltr: true },
+		subtitle: { label: 'زیرنویس / نسخه', type: 'text', key: 'meta-subtitle', meta: 'sb_subtitle', placeholder: 'دوبله فارسی' },
+		lead:     { label: 'لید خبر', type: 'textarea', key: 'meta-lead', meta: 'sb_lead', placeholder: 'خلاصه خبر در دو خط', wide: true },
+		location: { label: 'مکان رویداد', type: 'text', key: 'meta-location', meta: 'sb_location', placeholder: 'تهران' },
+		breaking: { label: 'خبر فوری', type: 'toggle', key: 'meta-breaking', meta: 'sb_breaking' },
+		brand:    { label: 'برند', type: 'text', key: 'meta-brand', meta: 'sb_brand', placeholder: 'نام برند' }
+	};
+
+	/**
+	 * مشخصات سایت؛ از پاسخ افزونه گرفته می‌شود.
+	 * اگر نبود، حالت معمولی تا هیچ صفحه‌ای خالی نماند.
+	 *
+	 * @returns {object}
+	 */
+	function currentProfile() {
+		var session = (global.App && global.App.session) || {};
+		var profile = session.profile || (global.App && global.App.dashboard && global.App.dashboard.profile) || {};
+
+		if (!profile || !profile.kind) {
+			return { kind: 'blog', label: 'جزئیات بیشتر', fields: ['excerpt'] };
+		}
+
+		if (!Array.isArray(profile.fields) || !profile.fields.length) {
+			profile.fields = ['excerpt'];
+		}
+
+		return profile;
+	}
+
+	/**
+	 * ساخت HTML فیلدهای تخصصی بر اساس نوع سایت.
+	 *
+	 * @param {object} profile مشخصات سایت.
+	 * @param {object} meta    متای ذخیره‌شده.
+	 * @returns {string}
+	 */
+	function buildExtraFields(profile, meta) {
+		var fields = (profile.fields || []).filter(function (name) {
+			return FIELD_DEFS[name];
+		});
+
+		var wide = [];
+		var narrow = [];
+
+		fields.forEach(function (name) {
+			var def = FIELD_DEFS[name];
+			var value = def.key === 'excerpt' ? (meta.__excerpt || '') : (meta[def.meta] || '');
+
+			if (def.key === 'excerpt') {
+				value   = meta.__excerpt || '';
+			}
+
+			var input;
+
+			if (def.type === 'textarea') {
+				input = '<textarea class="textarea" id="' + def.key + '" style="min-height:90px" placeholder="' +
+					esc(def.placeholder || '') + '">' + esc(value) + '</textarea>';
+			} else if (def.type === 'toggle') {
+				input = '<label class="switch-row"><input type="checkbox" id="' + def.key + '"' +
+					(value === '1' || value === true ? ' checked' : '') + ' /><span>' + esc(def.label) + '</span></label>';
+			} else {
+				input = '<input class="input" id="' + def.key + '"' + (def.ltr ? ' dir="ltr"' : '') +
+					' placeholder="' + esc(def.placeholder || '') + '" value="' + esc(value) + '" />';
+			}
+
+			var html = def.type === 'toggle' ? input : '<div class="field"><label>' + esc(def.label) + '</label>' + input + '</div>';
+
+			if (def.wide || def.type === 'textarea') {
+				wide.push(html);
+			} else {
+				narrow.push(html);
+			}
+		});
+
+		var out = wide.join('');
+
+		// فیلدهای کوتاه دوتایی کنار هم می‌نشینند.
+		for (var i = 0; i < narrow.length; i += 2) {
+			out += '<div class="grid-2">' + narrow[i] + (narrow[i + 1] || '') + '</div>';
+		}
+
+		return out || '<p class="tiny muted">برای این نوع سایت فیلد اضافه‌ای تعریف نشده است.</p>';
+	}
+
 	/* ---------- ویرایشگر ---------- */
 
 	async function renderEditor(id) {
@@ -155,6 +251,16 @@
 		}
 
 		var meta = post.meta || {};
+		meta.__excerpt = post.excerpt_raw || '';
+
+		// فیلدها از ساختار خود سایت می‌آید: فیلم ژانر دارد، خبر مکان و خبر فوری.
+		var profile = currentProfile();
+		if (isPage) {
+			profile = { kind: 'page', label: 'جزئیات بیشتر', fields: ['excerpt'] };
+		}
+
+		var extraOpen = (profile.kind !== 'blog' && profile.kind !== 'page') || Object.keys(meta).length > 1;
+
 		var selectedCats = (post.categories || []).map(function (item) {
 			return item.id;
 		});
@@ -251,19 +357,14 @@
 				'</div>'
 				: '') +
 
-			/* --- فیلدهای تخصصی --- */
+			/* --- فیلدهای تخصصی: از خود سایت خوانده می‌شود --- */
 			'<div class="card">' +
-			'<div class="card-title">' + Icons.svg('sparkle', 18) + ' جزئیات بیشتر<span class="link" id="toggle-extra">' +
-			(meta.sb_extra_open ? 'بستن' : 'نمایش') + '</span></div>' +
-			'<div id="extra-fields" class="' + (meta.sb_extra_open ? '' : 'hidden') + '">' +
-			'<div class="field"><label>لید / خلاصه</label><textarea class="textarea" id="post-excerpt" style="min-height:90px" placeholder="یک یا دو جمله که در فهرست و شبکه‌های اجتماعی دیده می‌شود">' + esc(post.excerpt_raw || '') + '</textarea></div>' +
-			'<div class="grid-2">' +
-			'<div class="field"><label>سال ساخت / رویداد</label><input class="input" id="meta-year" inputmode="numeric" placeholder="۱۴۰۳" value="' + esc(meta.sb_year || '') + '" /></div>' +
-			'<div class="field"><label>امتیاز (۰ تا ۱۰)</label><input class="input" id="meta-rating" inputmode="decimal" placeholder="۸.۵" value="' + esc(meta.sb_rating || '') + '" /></div>' +
-			'</div>' +
-			'<div class="field"><label>ژانر / موضوع</label><input class="input" id="meta-genre" placeholder="اکشن، درام، خبری…" value="' + esc(meta.sb_genre || '') + '" /></div>' +
-			'<div class="field"><label>لینک تماشا / منبع</label><input class="input" id="meta-source" dir="ltr" placeholder="https://" value="' + esc(meta.sb_source || '') + '" /></div>' +
-			'<div class="field"><label>نام نمایشی / زیرنویس</label><input class="input" id="meta-subtitle" placeholder="مثلاً: نسخه دوبله فارسی" value="' + esc(meta.sb_subtitle || '') + '" /></div>' +
+			'<div class="card-title">' + Icons.svg('sparkle', 18) + ' ' + esc(profile.label || 'جزئیات بیشتر') +
+			'<span class="link" id="toggle-extra">' + (extraOpen ? 'بستن' : 'نمایش') + '</span></div>' +
+			'<div class="profile-note tiny muted">فیلدها بر اساس ساختار همین سایت نمایش داده می‌شوند' +
+			(profile.kind && profile.kind !== 'blog' ? ' (' + esc(profile.label) + ')' : '') + '.</div>' +
+			'<div id="extra-fields" class="' + (extraOpen ? '' : 'hidden') + '">' +
+			buildExtraFields(profile, meta, post) +
 			'</div>' +
 			'</div>' +
 
@@ -592,18 +693,31 @@
 				/* --- جمع‌آوری داده --- */
 				function collect() {
 					var value = bodyInput.value;
-					var extra = {
-						sb_year: (root.querySelector('#meta-year') || {}).value || '',
-						sb_rating: (root.querySelector('#meta-rating') || {}).value || '',
-						sb_genre: (root.querySelector('#meta-genre') || {}).value || '',
-						sb_source: (root.querySelector('#meta-source') || {}).value || '',
-						sb_subtitle: (root.querySelector('#meta-subtitle') || {}).value || ''
-					};
+					var extra = {};
+
+					// فقط فیلدهایی که برای این نوع سایت نمایش داده شده‌اند خوانده می‌شوند.
+					Object.keys(FIELD_DEFS).forEach(function (name) {
+						var def = FIELD_DEFS[name];
+
+						if (!def.meta) {
+							return;
+						}
+
+						var node = root.querySelector('#' + def.key);
+
+						if (!node) {
+							return;
+						}
+
+						extra[def.meta] = def.type === 'toggle' ? (node.checked ? '1' : '') : node.value.trim();
+					});
+
+					var excerptNode = root.querySelector('#post-excerpt');
 
 					return {
 						title: titleInput.value.trim(),
 						content: textToHtml(value),
-						excerpt: (root.querySelector('#post-excerpt') || {}).value || '',
+						excerpt: excerptNode ? excerptNode.value : '',
 						status: status,
 						featured_media: featuredId,
 						categories: chosenCats,

@@ -149,10 +149,68 @@ class SB_Settings {
 	 */
 	public static function module_enabled( $module ) {
 		$modules = self::get( 'modules', array() );
-		if ( 'woo' === $module && ! class_exists( 'WooCommerce' ) ) {
+
+		// بخش‌هایی که به افزونه دیگری وابسته‌اند فقط وقتی کار می‌کنند که آن
+		// افزونه واقعاً فعال باشد؛ این برای هر بخش یک تابع بررسی دارد.
+		$requirements = array(
+			'woo'      => 'class_exists',
+			'comments' => '',
+			'media'    => '',
+		);
+
+		if ( isset( $requirements[ $module ] ) && 'class_exists' === $requirements[ $module ] && ! class_exists( 'WooCommerce' ) ) {
 			return false;
 		}
+
+		// اگر کاربر هیچ‌وقت تنظیمات بخش‌ها را ذخیره نکرده، همه بخش‌های
+		// ممکن روشن‌اند؛ فقط چیزی که در سایت نیست خاموش می‌شود.
+		if ( ! array_key_exists( $module, (array) $modules ) ) {
+			return true;
+		}
+
 		return ! empty( $modules[ $module ] );
+	}
+
+	/**
+	 * وضعیت بخش‌ها همراه با دلیل خاموش بودن.
+	 *
+	 * اپ این را نشان می‌دهد تا کاربر بداند چرا مثلاً «سفارش‌ها» نیست.
+	 *
+	 * @return array
+	 */
+	public static function modules_report() {
+		$modules = self::get( 'modules', array() );
+		$out     = array();
+
+		$labels = array(
+			'content'  => 'محتوا',
+			'media'    => 'رسانه',
+			'comments' => 'دیدگاه‌ها',
+			'health'   => 'سلامت و امنیت',
+			'users'    => 'کاربران',
+			'woo'      => 'فروشگاه ووکامرس',
+			'plugins'  => 'افزونه‌ها',
+			'site'     => 'سایت و قالب',
+		);
+
+		foreach ( $labels as $key => $label ) {
+			$available = true;
+			$reason    = '';
+
+			if ( 'woo' === $key && ! class_exists( 'WooCommerce' ) ) {
+				$available = false;
+				$reason    = 'ووکامرس روی این سایت نصب یا فعال نیست.';
+			}
+
+			$out[ $key ] = array(
+				'label'     => $label,
+				'enabled'   => self::module_enabled( $key ),
+				'available' => $available,
+				'reason'    => $reason,
+			);
+		}
+
+		return $out;
 	}
 
 	/**

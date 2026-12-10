@@ -362,32 +362,68 @@
 
 		var data = await API.get('/site/themes');
 		var items = data.items || [];
+		var active = items.filter(function (row) { return row.active; })[0];
 
-		var html = '<div class="list">' + items.map(function (theme) {
-			return '<div class="list-item" data-theme="' + UI.esc(theme.stylesheet) + '">' +
-				(theme.screenshot ? '<img class="thumb" src="' + UI.esc(theme.screenshot) + '" alt="" loading="lazy" />' : '') +
-				'<div class="main">' +
-				'<div class="title">' + UI.esc(theme.name) + '</div>' +
-				'<div class="meta"><span>' + UI.esc(theme.version) + '</span><span>' + UI.esc(theme.author) + '</span></div>' +
+		var html =
+			(active
+				? '<div class="card active-theme-card">' +
+				'<div class="card-title">' + Icons.svg('check', 17) + ' قالب فعال</div>' +
+				'<div class="row" style="gap:12px">' +
+				(active.screenshot ? '<img class="theme-shot" src="' + UI.esc(active.screenshot) + '" alt="" loading="lazy" />' : '') +
+				'<div style="flex:1;min-width:0">' +
+				'<strong>' + UI.esc(active.name) + '</strong>' +
+				'<div class="tiny muted">نسخه ' + UI.esc(active.version) + ' • ' + UI.esc(active.author || '—') + '</div>' +
+				(active.parent ? '<div class="tiny muted">قالب مادر: ' + UI.esc(active.parent) + '</div>' : '') +
 				'</div>' +
-				(theme.update ? '<span class="pill warn">' + UI.esc(theme.update) + '</span>' : '') +
-				(theme.active ? '<span class="pill ok">فعال</span>' : '<span class="pill">' + 'غیرفعال' + '</span>') +
-				'</div>';
-		}).join('') + '</div>';
+				'</div>' +
+				'<button class="btn btn-sm btn-block" id="customize-theme" style="margin-top:10px">' +
+				Icons.svg('gear', 16) + ' سفارشی‌سازی ظاهر سایت</button>' +
+				'</div>'
+				: '') +
+
+			'<div class="card-title" style="margin:4px 0 10px">' + Icons.svg('grid', 17) + ' همه قالب‌ها (' + UI.num(items.length) + ')</div>' +
+			'<div class="theme-cards">' + items.map(function (theme) {
+				return '<button class="theme-card ' + (theme.active ? 'active' : '') + '" data-theme-card="' + UI.esc(theme.stylesheet) + '">' +
+					'<div class="theme-thumb">' +
+					(theme.screenshot
+						? '<img src="' + UI.esc(theme.screenshot) + '" alt="" loading="lazy" />'
+						: '<span class="ph">' + Icons.svg('image', 20) + '</span>') +
+					'</div>' +
+					'<div class="theme-info">' +
+					'<strong>' + UI.esc(theme.name) + '</strong>' +
+					'<span class="tiny muted">' + UI.esc(theme.version) + '</span>' +
+					'</div>' +
+					(theme.active ? '<span class="pill ok">فعال</span>' : '') +
+					(theme.update ? '<span class="pill warn">بروزرسانی</span>' : '') +
+					'</button>';
+			}).join('') + '</div>';
 
 		return {
 			html: html,
 			title: 'قالب‌ها',
 			back: true,
 			mount: function (root) {
-				root.querySelectorAll('[data-theme]').forEach(function (node) {
+				var customize = root.querySelector('#customize-theme');
+
+				if (customize) {
+					customize.addEventListener('click', function () {
+						if (API.site) {
+							App.openUrl(API.site.base + '/wp-admin/customize.php');
+						}
+					});
+				}
+
+				root.querySelectorAll('[data-theme-card]').forEach(function (node) {
 					node.addEventListener('click', function () {
-						var stylesheet = node.getAttribute('data-theme');
+						var stylesheet = node.getAttribute('data-theme-card');
 						var theme = items.filter(function (row) {
 							return row.stylesheet === stylesheet;
 						})[0];
 
 						if (!theme || theme.active) {
+							if (theme && theme.active) {
+								UI.toast('این قالب همین حالا فعال است', 'ok');
+							}
 							return;
 						}
 

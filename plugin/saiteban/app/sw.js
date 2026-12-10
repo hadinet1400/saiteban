@@ -1,23 +1,23 @@
 /* سایت‌بان — سرویس‌ورکر (کش پوسته اپ) */
 'use strict';
 
-var VERSION = 'sb-v8';
+var VERSION = 'sb-v9';
 var SHELL = [
 	'./',
 	'index.html',
-	'css/app.css?v=7',
-	'js/icons.js?v=7',
-	'js/store.js?v=7',
-	'js/ui.js?v=7',
-	'js/api.js?v=7',
-	'js/qr.js?v=7',
-	'js/lock.js?v=7',
-	'js/app.js?v=7',
-	'js/views-sale.js?v=7',
-	'js/editor.js?v=7',
-	'js/views-content.js?v=7',
-	'js/views-system.js?v=7',
-	'js/views-site.js?v=7',
+	'css/app.css?v=8',
+	'js/icons.js?v=8',
+	'js/store.js?v=8',
+	'js/ui.js?v=8',
+	'js/api.js?v=8',
+	'js/qr.js?v=8',
+	'js/lock.js?v=8',
+	'js/app.js?v=8',
+	'js/views-sale.js?v=8',
+	'js/editor.js?v=8',
+	'js/views-content.js?v=8',
+	'js/views-system.js?v=8',
+	'js/views-site.js?v=8',
 	'manifest.webmanifest',
 	'icons/icon-192.png'
 ];
