@@ -99,7 +99,15 @@
 		}
 	}
 
-	function buildUrl(route, query) {
+	/**
+	 * ساخت آدرس برای یک مسیر روی یک درگاه مشخص.
+	 *
+	 * @param {string} router  pretty | query | gateway | ajax
+	 * @param {string} route   مسیر کامل REST.
+	 * @param {object} query   پارامترها.
+	 * @returns {string}
+	 */
+	function buildUrlFor(router, route, query) {
 		var base = stripTrailing(API.site ? API.site.base : location.origin);
 		var params = [];
 
@@ -113,17 +121,25 @@
 
 		var tail = params.join('&');
 
-		if (API.router === 'gateway') {
+		if (router === 'gateway') {
 			// درگاه افزونه؛ وقتی /wp-json/ بسته است از مسیر سادهٔ سایت استفاده می‌شود.
 			return base + '/?saiteban_api=1' + (tail ? '&' + tail : '');
 		}
 
-		if (API.router === 'query') {
-			var q = 'rest_route=' + encodeURIComponent(route);
-			return base + '/?' + q + (tail ? '&' + tail : '');
+		if (router === 'ajax') {
+			// admin-ajax معمولاً توسط فایروال‌ها بسته نیست.
+			return base + '/wp-admin/admin-ajax.php?action=saiteban_api' + (tail ? '&' + tail : '');
+		}
+
+		if (router === 'query') {
+			return base + '/?rest_route=' + encodeURIComponent(route) + (tail ? '&' + tail : '');
 		}
 
 		return base + '/wp-json' + route + (tail ? '?' + tail : '');
+	}
+
+	function buildUrl(route, query) {
+		return buildUrlFor(API.router, route, query);
 	}
 
 	function hex(buffer) {
@@ -196,28 +212,94 @@
 
 	/* ---------- درخواست ---------- */
 
-	async function request(method, path, options) {
-		options = options || {};
+	/**
+	 * رمزها در هدر یا در پارامتر.
+	 *
+	 * بعضی سایت‌ها هر درخواستی که هدر Authorization داشته باشد را با پیام
+	 * «نشست منقضی» رد می‌کنند (افزونه امنیتی یا WAF هاست). در حالت
+	 * «param» همه چیز در پارامتر آدرس می‌رود و هیچ هدر سفارشی نمی‌فرستیم؛
+	 * در نتیجه درخواست شبیه یک صفحهٔ معمولی است و بلاک نمی‌شود.
+	 */
+	var AUTH_PARAM_KEYS = ['sb_d', 'sb_s', 'sb_ts', 'sb_n', 'sb_sig', 'sb_route'];
 
+	/**
+	 * ترتیب موارد قابل امتحان برای یک درخواست.
+	 *
+	 * @param {string} path مسیر.
+	 * @returns {Array<{router:string, auth:string}>}
+	 */
+	function plansFor(path) {
+		var current = {
+			router: API.site && API.site.router ? API.site.router : API.router || 'pretty',
+			auth: (API.site && API.site.auth) || 'header'
+		};
+
+		var saved = API.site && API.site.transport;
+
+		var list = [];
+
+		if (saved && saved.router && saved.auth) {
+			list.push({ router: saved.router, auth: saved.auth });
+		}
+
+		list.push(current);
+		list.push({ router: current.router, auth: 'param' });
+		list.push({ router: 'gateway', auth: 'param' });
+		list.push({ router: 'ajax', auth: 'param' });
+		list.push({ router: 'pretty', auth: 'param' });
+
+		var seen = {};
+		return list.filter(function (item) {
+			var key = item.router + '|' + item.auth;
+			if (seen[key]) {
+				return false;
+			}
+			seen[key] = true;
+			return true;
+		});
+	}
+
+	/**
+	 * یک تلاش برای ارسال درخواست.
+	 *
+	 * @param {string} method روش.
+	 * @param {string} path   مسیر.
+	 * @param {object} options گزینه‌ها.
+	 * @param {string} router درگاه.
+	 * @param {string} auth   header | param.
+	 * @returns {Promise<object>} پاسخ.
+	 */
+	async function attempt(method, path, options, router, auth) {
 		var route = '/' + NS + path;
-		var url = buildUrl(route, options.query);
-		var bodyText = '';
+		var query = {};
+		var key;
+
+		for (key in options.query || {}) {
+			if (Object.prototype.hasOwnProperty.call(options.query, key)) {
+				query[key] = options.query[key];
+			}
+		}
+
 		var headers = { Accept: 'application/json' };
 		var body = null;
+		var bodyText = '';
 
 		if (options.form) {
 			body = options.form;
 		} else if (options.body !== undefined) {
 			bodyText = JSON.stringify(options.body);
 			body = bodyText;
-			headers['Content-Type'] = 'application/json';
+
+			// text/plain درخواست را «ساده» نگه می‌دارد؛ preflight و OPTIONS لازم نیست
+			// و روی هاست‌هایی که OPTIONS را ۴۰۵ می‌دهند هم کار می‌کند.
+			headers['Content-Type'] = auth === 'param' ? 'text/plain;charset=UTF-8' : 'application/json';
 		}
 
-		var isMultipart = options.form instanceof FormData;
+		var isMultipart = typeof FormData !== 'undefined' && options.form instanceof FormData;
 		var hasCredentials = API.site && API.site.deviceId && API.site.secret;
 
-		if (API.router === 'gateway') {
-			headers['X-SB-Route'] = route;
+		if (router !== 'pretty' && router !== 'query') {
+			query.sb_route = route;
 		}
 
 		if (hasCredentials) {
@@ -226,14 +308,23 @@
 			var bodyHash = isMultipart ? '-' : await sha256Hex(bodyText);
 			var sig = await signature(API.site.secret, method, route, ts, n, bodyHash);
 
-			headers.Authorization = 'Bearer ' + API.site.deviceId + '.' + API.site.secret;
-			headers['X-SB-Authorization'] = headers.Authorization;
-			headers['X-SB-Timestamp'] = ts;
-			headers['X-SB-Nonce'] = n;
-			headers['X-SB-Route'] = route;
-			headers['X-SB-Signature'] = sig;
+			if (auth === 'param') {
+				query.sb_d = API.site.deviceId;
+				query.sb_s = API.site.secret;
+				query.sb_ts = ts;
+				query.sb_n = n;
+				query.sb_sig = sig;
+			} else {
+				headers.Authorization = 'Bearer ' + API.site.deviceId + '.' + API.site.secret;
+				headers['X-SB-Authorization'] = headers.Authorization;
+				headers['X-SB-Timestamp'] = ts;
+				headers['X-SB-Nonce'] = n;
+				headers['X-SB-Route'] = route;
+				headers['X-SB-Signature'] = sig;
+			}
 		}
 
+		var url = buildUrlFor(router, route, query);
 		var response;
 
 		try {
@@ -246,7 +337,9 @@
 				mode: 'cors'
 			});
 		} catch (error) {
-			throw new API.Error('اتصال به سایت برقرار نشد. اینترنت، HTTPS یا دسترسی سایت را بررسی کنید.', 0, 'offline');
+			var offline = new API.Error('اتصال به سایت برقرار نشد. اینترنت، HTTPS یا دسترسی سایت را بررسی کنید.', 0, 'offline');
+			offline.transport = { router: router, auth: auth };
+			throw offline;
 		}
 
 		var text = await response.text();
@@ -260,17 +353,120 @@
 
 		if (!response.ok) {
 			var message = (data && data.message) || 'خطا در ارتباط با سایت';
+			var code = (data && data.code) || '';
+			var failure = new API.Error(message, response.status, code);
+			failure.transport = { router: router, auth: auth };
 
-			if (response.status === 401 && hasCredentials && path !== '/pair') {
-				if (typeof API.onUnauthorized === 'function') {
-					API.onUnauthorized(new API.Error(message, 401, (data && data.code) || ''));
-				}
-			}
-
-			throw new API.Error(message, response.status, data && data.code);
+			throw failure;
 		}
 
-		return data;
+		return { data: data, transport: { router: router, auth: auth } };
+	}
+
+	/**
+	 * آیا با مورد بعدی هم امتحان کنیم؟
+	 *
+	 * @param {object} error  خطا.
+	 * @param {string} method روش.
+	 * @param {string} path   مسیر.
+	 * @returns {boolean}
+	 */
+	function shouldTryNext(error, method, path) {
+		// پاسخ پیام اتصال یا ثبت دستگاه را دوباره نمی‌فرستیم.
+		if (path === '/pair' || path === '/admin-login') {
+			return false;
+		}
+
+		if (error.status === 0) {
+			// شبکه قطع بود؛ فقط درخواست خواندنی را دوباره امتحان کن.
+			return method === 'GET';
+		}
+
+		var code = error.code || '';
+
+		// پیام از خود افزونه آمده و یعنی درخواست ردشده — تکرار بی‌فایده است،
+		// به‌جز حالت‌هایی که خودشان نشانهٔ نرسیدن امضا به سرور هستند.
+		if (/^sb_/.test(code)) {
+			return [
+				'sb_unsigned',
+				'sb_bad_signature',
+				'sb_missing_token',
+				'sb_bad_token',
+				'sb_route_mismatch',
+				'sb_clock'
+			].indexOf(code) !== -1;
+		}
+
+		// پاسخ از افزونه نیست: WAF، افزونه امنیتی یا خطای کش. مسیر دیگری امتحان کن.
+		return true;
+	}
+
+	/**
+	 * ثبت مسیری که جواب داد تا درخواست بعدی همان‌جا برود.
+	 *
+	 * @param {{router:string, auth:string}} transport مورد.
+	 */
+	function rememberTransport(transport) {
+		if (!API.site || !transport) {
+			return;
+		}
+
+		var changed = API.site.router !== transport.router || API.site.auth !== transport.auth;
+
+		API.site.router = transport.router;
+		API.site.auth = transport.auth;
+		API.site.transport = transport;
+		API.router = transport.router;
+
+		if (changed && typeof Store !== 'undefined' && Store && typeof Store.updateSite === 'function') {
+			Store.updateSite(API.site.id, { router: transport.router, auth: transport.auth, transport: transport });
+		}
+	}
+
+	async function request(method, path, options) {
+		options = options || {};
+
+		var plans = plansFor(path);
+		var hasCredentials = API.site && API.site.deviceId && API.site.secret;
+		var lastError = null;
+
+		for (var i = 0; i < plans.length; i++) {
+			var plan = plans[i];
+
+			// بدون کلید دستگاه، فقط یک بار و با مسیر فعلی امتحان می‌کنیم.
+			if (!hasCredentials && i > 0) {
+				break;
+			}
+
+			// حالت پارامتر برای آپلود فایل معنی ندارد (multipart نمی‌شود تغییرش داد).
+			if (plan.auth === 'param' && typeof FormData !== 'undefined' && options.form instanceof FormData && i > 0) {
+				continue;
+			}
+
+			try {
+				var result = await attempt(method, path, options, plan.router, plan.auth);
+
+				rememberTransport(result.transport);
+
+				return result.data;
+			} catch (error) {
+				lastError = error;
+
+				if (!shouldTryNext(error, method, path)) {
+					break;
+				}
+			}
+		}
+
+		if (lastError) {
+			if (lastError.status === 401 && hasCredentials && path !== '/pair' && typeof API.onUnauthorized === 'function') {
+				API.onUnauthorized(lastError);
+			}
+
+			throw lastError;
+		}
+
+		throw new API.Error('درخواست انجام نشد.', 0, 'unknown');
 	}
 
 	API.get = function (path, query) {
@@ -308,7 +504,7 @@
 			return { ok: false, reason: 'invalid', message: 'آدرس سایت معتبر نیست. نمونه: https://example.com' };
 		}
 
-		var routers = ['pretty', 'query', 'gateway'];
+		var routers = ['pretty', 'query', 'gateway', 'ajax'];
 		var route = '/' + NS + '/ping';
 		var sawBlocked = false;
 		var blockedDetail = '';
@@ -324,9 +520,10 @@
 					url = base + '/wp-json' + route;
 				} else if (router === 'query') {
 					url = base + '/?rest_route=' + encodeURIComponent(route);
+				} else if (router === 'ajax') {
+					url = base + '/wp-admin/admin-ajax.php?action=saiteban_api&sb_route=' + encodeURIComponent(route);
 				} else {
-					url = base + '/?saiteban_api=1';
-					headers['X-SB-Route'] = route;
+					url = base + '/?saiteban_api=1&sb_route=' + encodeURIComponent(route);
 				}
 
 				var response;
@@ -534,6 +731,7 @@
 			id: probe.base + '|' + data.device_id,
 			base: probe.base,
 			router: probe.router,
+			auth: 'header',
 			name: hostOf(probe.base),
 			deviceId: data.device_id,
 			secret: data.secret,
@@ -544,19 +742,35 @@
 		};
 
 		API.site = record;
+		API.router = probe.router;
 
-		// نام واقعی سایت را از خود سایت می‌گیریم.
+		// مهم: نشست تازه باید واقعاً کار کند. اگر سایت درخواست‌های بعد از اتصال را
+		// رد کند (هدر Authorization، WAF یا کش)، هیچ‌وقت «متصل شد» اعلام نمی‌کنیم.
+		var me;
+
 		try {
-			var me = await API.get('/me');
-			record.name = (me.site && me.site.name) || record.name;
-			record.user = me.user || record.user;
-			record.scope = (me.device && me.device.scope) || record.scope;
+			me = await API.get('/me');
 		} catch (error) {
-			/* نام دامنه کافی است */
+			API.site = null;
+
+			var reason = (error && error.message) ? error.message : '';
+
+			throw new API.Error(
+				'نشست ساخته شد ولی سایت اجازهٔ ورود نداد' + (reason ? ': ' + reason : '.') +
+				' در پیشخوان: سایت‌بان → بررسی و سلامت → «آزمون اتصال» را بزنید.',
+				error && error.status ? error.status : 0,
+				'pair_verify_failed'
+			);
 		}
+
+		// نام واقعی سایت و نام دستگاه را از خود سایت می‌گیریم.
+		record.name = (me.site && me.site.name) || record.name;
+		record.user = me.user || record.user;
+		record.scope = (me.device && me.device.scope) || record.scope;
 
 		Store.addSite(record);
 		Store.setActive(record.id);
+
 		API.site = Store.active();
 		API.router = API.site.router;
 
@@ -566,7 +780,7 @@
 	API.useSite = function (id) {
 		Store.setActive(id);
 		API.site = Store.active();
-		API.router = API.site ? API.site.router : 'pretty';
+		API.router = API.site ? (API.site.router || 'pretty') : 'pretty';
 		return API.site;
 	};
 
@@ -596,15 +810,26 @@
 
 	API.guessDeviceName = function () {
 		var ua = navigator.userAgent;
+
 		if (/iPhone/.test(ua)) {
 			return 'آیفون';
 		}
+
 		if (/iPad/.test(ua)) {
 			return 'آیپد';
 		}
+
 		if (/Android/.test(ua)) {
+			// مدل واقعی گوشی داخل UA است؛ در فهرست دستگاه‌ها همین نشان داده می‌شود.
+			var model = ua.match(/\(Linux; Android[^;]*;\s*([^;)]+?)(?:\s+Build\/[^)]*)?\)/);
+
+			if (model && model[1] && model[1].length <= 30) {
+				return model[1].trim();
+			}
+
 			return 'گوشی اندروید';
 		}
+
 		return 'مرورگر';
 	};
 

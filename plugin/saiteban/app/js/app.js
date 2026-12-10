@@ -1517,6 +1517,9 @@
 			return;
 		}
 
+		// مسیر و روش احراز هویتی که بار قبل جواب داده، مستقیم استفاده شود.
+		API.router = site.router || 'pretty';
+
 		API.useSite(site.id);
 
 		if (Store.hasLock()) {

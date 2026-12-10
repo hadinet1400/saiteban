@@ -148,6 +148,8 @@ class SB_Connect {
 
 		if ( ! empty( $_SERVER['HTTP_X_SB_ROUTE'] ) ) {
 			$route = sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_SB_ROUTE'] ) );
+		} elseif ( ! empty( $_GET['sb_route'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$route = sanitize_text_field( wp_unslash( $_GET['sb_route'] ) );
 		} elseif ( ! empty( $_GET['route'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			$route = sanitize_text_field( wp_unslash( $_GET['route'] ) );
 		}
@@ -199,6 +201,10 @@ class SB_Connect {
 					$request->set_file_params( $files );
 				}
 				$request->set_body_params( wp_unslash( $_POST ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+			} elseif ( '' !== $body && ( false !== strpos( $content_type, 'application/json' ) || false !== strpos( $content_type, 'text/plain' ) || '' === $content_type ) ) {
+				// text/plain هم پذیرفته می‌شود: درخواست «ساده» است و preflight ندارد.
+				$request->set_body( $body );
+				$request->parse_json_params();
 			} elseif ( '' !== $body ) {
 				$request->set_body( $body );
 				$request->parse_json_params();

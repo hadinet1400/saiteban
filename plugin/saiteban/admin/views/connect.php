@@ -168,6 +168,15 @@ $scope_labels = array(
 	<div class="sb-card">
 		<h2>دستگاه‌های متصل</h2>
 
+		<?php if ( ! empty( $devices ) ) : ?>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin-bottom:10px" onsubmit="return confirm('نشست‌هایی که هیچ‌وقت استفاده نشده‌اند بسته شوند؟');">
+				<?php wp_nonce_field( 'saiteban_action' ); ?>
+				<input type="hidden" name="action" value="saiteban_action" />
+				<input type="hidden" name="task" value="cleanup_devices" />
+				<button type="submit" class="button">بستن نشست‌های تکراری استفاده‌نشده</button>
+			</form>
+		<?php endif; ?>
+
 		<?php if ( empty( $devices ) ) : ?>
 			<p class="sb-muted">هنوز هیچ دستگاهی متصل نشده است.</p>
 		<?php else : ?>

@@ -148,6 +148,21 @@ class SB_Auth {
 			return $row_id;
 		}
 
+		// نشست‌های قبلیِ همین نوع گوشی که هیچ‌وقت استفاده نشده‌اند بسته می‌شوند؛
+		// تا وقتی اتصال بارها تکرار شود، فهرست دستگاه‌ها پر از ردیف تکراری نشود.
+		global $wpdb;
+		$wpdb->query(
+			$wpdb->prepare(
+				'UPDATE ' . SB_Install::table( 'devices' ) . "
+				SET revoked = 1
+				WHERE user_id = %d AND platform = %s AND id <> %d AND revoked = 0
+				AND ( last_seen_at IS NULL OR last_seen_at = created_at )",
+				(int) $user->ID,
+				$plat,
+				(int) $row_id
+			)
+		);
+
 		SB_Activity::log( 'device_paired', 'device', $row_id, sprintf( 'دستگاه «%s» به حساب متصل شد', $name ), (int) $user->ID );
 
 		return array(
@@ -162,6 +177,26 @@ class SB_Auth {
 				'roles'     => array_values( $user_roles ),
 				'avatar'    => get_avatar_url( $user->ID, array( 'size' => 96 ) ),
 			),
+		);
+	}
+
+	/**
+	 * ساخت دستگاه آزمایشی برای «آزمون اتصال» پیشخوان.
+	 *
+	 * @param array $token   خروجی new_device_token.
+	 * @param int   $user_id کاربر.
+	 * @return int|WP_Error شناسه ردیف.
+	 */
+	public static function create_test_device( $token, $user_id ) {
+		return self::insert_device(
+			array(
+				'device_id'   => $token['device_id'],
+				'secret_hash' => SB_Crypto::hash( $token['secret'] ),
+				'name'        => 'آزمون اتصال پیشخوان',
+				'platform'    => 'selftest',
+				'user_id'     => (int) $user_id,
+				'scope'       => 'read',
+			)
 		);
 	}
 
@@ -281,16 +316,30 @@ class SB_Auth {
 			$header = (string) $request->get_header( 'x_sb_authorization' );
 		}
 
-		if ( ! preg_match( '/^Bearer\s+([A-Za-z0-9.]+)$/', trim( $header ), $matches ) ) {
+		$device_id = '';
+		$secret    = '';
+
+		if ( preg_match( '/^Bearer\s+([A-Za-z0-9.]+)$/', trim( $header ), $matches ) ) {
+			$parts = explode( '.', $matches[1] );
+
+			if ( 2 === count( $parts ) ) {
+				list( $device_id, $secret ) = $parts;
+			}
+		}
+
+		// حالت «پارامتر»: بعضی سایت‌ها هر درخواستی با هدر Authorization را رد می‌کنند
+		// (افزونه امنیتی یا WAF). اپ در این حالت کلید را در پارامتر می‌فرستد.
+		if ( '' === $device_id ) {
+			$device_id = (string) ( $request->get_param( 'sb_d' ) ? $request->get_param( 'sb_d' ) : $request->get_header( 'x_sb_device' ) );
+			$secret    = (string) ( $request->get_param( 'sb_s' ) ? $request->get_param( 'sb_s' ) : $request->get_header( 'x_sb_secret' ) );
+		}
+
+		$device_id = preg_replace( '/[^A-Za-z0-9]/', '', $device_id );
+		$secret    = preg_replace( '/[^A-Za-z0-9]/', '', $secret );
+
+		if ( '' === $device_id || '' === $secret ) {
 			return self::error( 'sb_missing_token', 'برای دسترسی به این بخش، اپ باید به سایت متصل شود.', 401 );
 		}
-
-		$parts = explode( '.', $matches[1] );
-		if ( 2 !== count( $parts ) ) {
-			return self::error( 'sb_bad_token', 'توکن دستگاه نامعتبر است.', 401 );
-		}
-
-		list( $device_id, $secret ) = $parts;
 
 		$device = self::get_device( $device_id );
 		if ( ! $device ) {
@@ -338,6 +387,22 @@ class SB_Auth {
 		$nonce = (string) $request->get_header( 'x_sb_nonce' );
 		$sig   = (string) $request->get_header( 'x_sb_signature' );
 		$route = (string) $request->get_header( 'x_sb_route' );
+
+		if ( '' === $ts ) {
+			$ts = (string) $request->get_param( 'sb_ts' );
+		}
+
+		if ( '' === $nonce ) {
+			$nonce = (string) $request->get_param( 'sb_n' );
+		}
+
+		if ( '' === $sig ) {
+			$sig = (string) $request->get_param( 'sb_sig' );
+		}
+
+		if ( '' === $route ) {
+			$route = (string) $request->get_param( 'sb_route' );
+		}
 
 		if ( '' === $ts || '' === $nonce || '' === $sig || '' === $route ) {
 			return self::error( 'sb_unsigned', 'درخواست امضا نشده است.', 401 );

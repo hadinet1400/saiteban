@@ -6,6 +6,7 @@
  * @var array      $checks
  * @var array|null $error
  * @var bool       $safe
+ * @var array|null $selftest
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -66,6 +67,32 @@ foreach ( (array) $checks as $check ) {
 				<?php endforeach; ?>
 			</tbody>
 		</table>
+	</div>
+
+	<div class="sb-card">
+		<h2>آزمون اتصال</h2>
+		<p class="sb-muted">یک دستگاه موقت می‌سازد و از بیرون با هر چهار مسیر یک درخواست امضاشده می‌فرستد. معلوم می‌شود کدام مسیر روی سایت شما باز است. دستگاه موقت بعد از آزمون پاک می‌شود.</p>
+
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin-bottom:12px">
+			<?php wp_nonce_field( 'saiteban_action' ); ?>
+			<input type="hidden" name="action" value="saiteban_action" />
+			<input type="hidden" name="task" value="run_selftest" />
+			<button type="submit" class="button button-primary">اجرای آزمون اتصال</button>
+		</form>
+
+		<?php if ( is_array( $selftest ) ) : ?>
+			<table class="widefat striped sb-table">
+				<tbody>
+					<?php foreach ( $selftest as $row ) : ?>
+						<tr>
+							<td style="width:34px"><?php echo ! empty( $row['ok'] ) ? '✅' : '❌'; ?></td>
+							<td style="width:210px"><strong><?php echo esc_html( $row['step'] ); ?></strong></td>
+							<td dir="auto" class="sb-muted"><?php echo esc_html( (string) $row['detail'] ); ?></td>
+						</tr>
+					<?php endforeach; ?>
+				</tbody>
+			</table>
+		<?php endif; ?>
 	</div>
 
 	<div class="sb-card">

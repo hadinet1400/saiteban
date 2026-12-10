@@ -194,6 +194,168 @@ class SB_Admin {
 	}
 
 	/**
+	 * بستن نشست‌های تکراری که هیچ‌وقت استفاده نشده‌اند.
+	 *
+	 * وقتی اتصال بارها تکرار می‌شود، چند ردیف با همان گوشی ساخته می‌شود.
+	 * فقط ردیف‌هایی بسته می‌شوند که هرگز فعالیتی نداشته‌اند؛ نشست فعالِ
+	 * کاربر دست‌نخورده می‌ماند.
+	 *
+	 * @return int تعداد بسته‌شده.
+	 */
+	private static function cleanup_devices() {
+		global $wpdb;
+
+		$table = SB_Install::table( 'devices' );
+		$rows  = $wpdb->get_results( "SELECT id, user_id, name, platform, created_at, last_seen_at FROM {$table} WHERE revoked = 0 ORDER BY id DESC", ARRAY_A );
+
+		$keep  = array();
+		$stale = array();
+
+		foreach ( (array) $rows as $row ) {
+			$key = (int) $row['user_id'] . '|' . $row['platform'];
+
+			if ( ! isset( $keep[ $key ] ) ) {
+				$keep[ $key ] = (int) $row['id'];
+				continue;
+			}
+
+			$never_used = empty( $row['last_seen_at'] ) || $row['last_seen_at'] === $row['created_at'];
+
+			if ( $never_used ) {
+				$stale[] = (int) $row['id'];
+			}
+		}
+
+		foreach ( $stale as $id ) {
+			SB_Auth::revoke_device( $id );
+		}
+
+		return count( $stale );
+	}
+
+	/**
+	 * آزمون واقعی مسیرهای اتصال با یک دستگاه موقت.
+	 *
+	 * یک دستگاه آزمایشی می‌سازد، از بیرون (loopback) با هر چهار مسیر
+	 * یک درخواست امضاشده می‌فرستد و بعد دستگاه را حذف می‌کند.
+	 *
+	 * @return array
+	 */
+	public static function run_selftest() {
+		$token  = SB_Crypto::new_device_token();
+		$user   = get_current_user_id();
+		$device = SB_Auth::create_test_device( $token, $user );
+
+		$results = array();
+
+		if ( is_wp_error( $device ) ) {
+			return array(
+				array(
+					'step'   => 'ساخت دستگاه آزمایشی',
+					'ok'     => false,
+					'detail' => $device->get_error_message(),
+				),
+			);
+		}
+
+		$base   = home_url( '/' );
+		$route  = '/' . SAITEBAN_REST_NS . '/me';
+		$plans  = array(
+			'wp-json (هدر)'      => $base . 'wp-json' . $route,
+			'rest_route (هدر)'   => $base . '?rest_route=' . rawurlencode( $route ),
+			'درگاه (پارامتر)'    => $base . '?saiteban_api=1',
+			'admin-ajax (پارامتر)' => $base . 'wp-admin/admin-ajax.php?action=saiteban_api',
+		);
+
+		foreach ( $plans as $label => $url ) {
+			$ts       = (string) time();
+			$nonce    = SB_Crypto::random_hex( 12 );
+			$param    = ( false !== strpos( $label, 'پارامتر' ) );
+			$payload  = SB_Crypto::signing_payload( 'GET', $route, $ts, $nonce, hash( 'sha256', '' ) );
+			$sig      = SB_Crypto::hmac( $token['secret'], $payload );
+
+			$args = array(
+				'timeout'   => 12,
+				'sslverify' => false,
+				'headers'   => array( 'Accept' => 'application/json' ),
+			);
+
+			if ( $param ) {
+				$url = add_query_arg(
+					array(
+						'sb_route' => $route,
+						'sb_d'     => $token['device_id'],
+						'sb_s'     => $token['secret'],
+						'sb_ts'    => $ts,
+						'sb_n'     => $nonce,
+						'sb_sig'   => $sig,
+					),
+					$url
+				);
+			} else {
+				$args['headers']['Authorization']    = 'Bearer ' . $token['device_id'] . '.' . $token['secret'];
+				$args['headers']['X-SB-Timestamp']   = $ts;
+				$args['headers']['X-SB-Nonce']       = $nonce;
+				$args['headers']['X-SB-Route']       = $route;
+				$args['headers']['X-SB-Signature']   = $sig;
+			}
+
+			$response = wp_remote_get( $url, $args );
+
+			if ( is_wp_error( $response ) ) {
+				$results[] = array(
+					'step'   => $label,
+					'ok'     => false,
+					'detail' => 'درخواست بیرونی انجام نشد: ' . $response->get_error_message(),
+				);
+				continue;
+			}
+
+			$code = (int) wp_remote_retrieve_response_code( $response );
+			$body = json_decode( (string) wp_remote_retrieve_body( $response ), true );
+
+			$ok = 200 === $code && is_array( $body ) && ! empty( $body['site'] );
+
+			$detail = 'کد پاسخ ' . $code;
+
+			if ( is_array( $body ) && ! empty( $body['message'] ) ) {
+				$detail .= ' — ' . mb_substr( (string) $body['message'], 0, 120 );
+			} elseif ( ! is_array( $body ) ) {
+				$detail .= ' — پاسخ JSON نبود (احتمالاً صفحه HTML فایروال یا پلاگین امنیتی)';
+			}
+
+			$results[] = array(
+				'step'   => $label,
+				'ok'     => $ok,
+				'detail' => $detail,
+			);
+		}
+
+		SB_Auth::delete_device( (int) $device );
+
+		$working = array();
+
+		foreach ( $results as $row ) {
+			if ( $row['ok'] ) {
+				$working[] = $row['step'];
+			}
+		}
+
+		array_unshift(
+			$results,
+			array(
+				'step'   => 'نتیجه',
+				'ok'     => (bool) $working,
+				'detail' => $working
+					? 'اپ با این مسیرها وصل می‌شود: ' . implode( '، ', $working )
+					: 'هیچ مسیری جواب نداد؛ افزونه را غیرفعال و دوباره فعال کنید و اگر افزونه امنیتی دارید، آدرس سایت‌بان را در آن مجاز کنید.',
+			)
+		);
+
+		return $results;
+	}
+
+	/**
 	 * صفحه بررسی و سلامت.
 	 */
 	public static function render_health() {
@@ -204,6 +366,7 @@ class SB_Admin {
 		$checks = self::health_checks();
 		$error  = SB_Safe::last_error();
 		$safe   = SB_Safe::is_safe_mode();
+		$selftest = get_transient( 'sb_selftest_' . get_current_user_id() );
 
 		include SAITEBAN_DIR . 'admin/views/health.php';
 	}
@@ -382,6 +545,18 @@ class SB_Admin {
 				SB_Install::refresh_rewrite_rules();
 				self::flash( 'مسیرهای افزونه بازسازی شد.' );
 				$redirect = admin_url( 'admin.php?page=' . self::SLUG_HEALTH );
+				break;
+
+			case 'run_selftest':
+				set_transient( 'sb_selftest_' . get_current_user_id(), self::run_selftest(), 600 );
+				self::flash( 'آزمون اتصال انجام شد. نتیجه پایین نشان داده شده است.' );
+				$redirect = admin_url( 'admin.php?page=' . self::SLUG_HEALTH );
+				break;
+
+			case 'cleanup_devices':
+				$removed = self::cleanup_devices();
+				self::flash( $removed ? $removed . ' نشست تکراری بسته شد.' : 'نشست تکراری پیدا نشد.' );
+				$redirect = admin_url( 'admin.php?page=' . self::SLUG );
 				break;
 
 			case 'clear_error':
