@@ -63,6 +63,27 @@ jobs:
           set -o pipefail
           gradle --no-daemon --console=plain assembleRelease 2>&1 | tee /tmp/android-build.log
 
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-build-log
+          path: /tmp/android-build.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Publish build failure log
+        if: failure()
+        continue-on-error: true
+        run: |
+          mkdir -p ci-logs
+          tail -80 /tmp/android-build.log > ci-logs/android-build.log || true
+          git config user.name "siteban-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -f ci-logs/android-build.log
+          git commit -m "لاگ شکست ساخت APK" || true
+          git push origin HEAD:main || echo "push نشد"
+
       - name: Align and sign APK (v1+v2+v3)
         run: |
           set -euo pipefail
