@@ -35,6 +35,12 @@ class SB_Stats {
 		// شمارش بازدید صفحه‌های عمومی سایت (نه اپ و نه پیشخوان).
 		add_action( 'template_redirect', array( __CLASS__, 'track_visit' ), 99 );
 
+		// سیگنال سبک از سمت مرورگر: روی سایت‌هایی که صفحه کش می‌شود،
+		// PHP برای هر بازدید اجرا نمی‌شود؛ این مسیر از کش رد نمی‌شود.
+		add_action( 'wp_footer', array( __CLASS__, 'print_beacon' ), 99 );
+		add_action( 'wp_ajax_nopriv_saiteban_view', array( __CLASS__, 'beacon' ) );
+		add_action( 'wp_ajax_saiteban_view', array( __CLASS__, 'beacon' ) );
+
 		// شمارش‌ها بلافاصله بعد از تغییر محتوا تازه شوند.
 		foreach ( array( 'save_post', 'deleted_post', 'trashed_post', 'untrashed_post', 'wp_insert_comment', 'edit_comment', 'deleted_comment', 'profile_update', 'user_register', 'deleted_user', 'created_term', 'edited_term', 'delete_term' ) as $hook ) {
 			add_action( $hook, array( __CLASS__, 'flush' ) );
@@ -103,7 +109,15 @@ class SB_Stats {
 			return;
 		}
 
+		self::record_visit();
+	}
+
+	/**
+	 * ثبت یک بازدید در جدول خودمان.
+	 */
+	private static function record_visit() {
 		global $wpdb;
+
 		self::ensure_table();
 
 		$day = current_time( 'Y-m-d' );
@@ -113,6 +127,7 @@ class SB_Stats {
 		set_transient( $key, 1, DAY_IN_SECONDS );
 
 		$table = SB_Install::table( 'visits' );
+
 		$wpdb->query(
 			$wpdb->prepare(
 				"INSERT INTO {$table} (day, views, visitors) VALUES (%s, 1, %d)
@@ -122,6 +137,40 @@ class SB_Stats {
 				$new ? 1 : 0
 			)
 		);
+
+		delete_transient( self::CACHE_KEY );
+	}
+
+	/**
+	 * چاپ اسکریپت کوچک شمارش بازدید در فوتر صفحه‌های عمومی.
+	 */
+	public static function print_beacon() {
+		if ( is_admin() || ! is_singular() && ! is_home() && ! is_archive() ) {
+			return;
+		}
+
+		$endpoint = admin_url( 'admin-ajax.php' );
+
+		echo '<script>(function(){try{var k="sb_seen";if(sessionStorage.getItem(k))return;sessionStorage.setItem(k,"1");'
+			. 'var x=new XMLHttpRequest();x.open("POST",' . wp_json_encode( $endpoint ) . ',true);'
+			. 'x.setRequestHeader("Content-Type","application/x-www-form-urlencoded");'
+			. 'x.send("action=saiteban_view");}catch(e){}})();</script>' . "\n";
+	}
+
+	/**
+	 * دریافت سیگنال بازدید از مرورگر.
+	 */
+	public static function beacon() {
+		if ( ! empty( $_SERVER['HTTP_USER_AGENT'] ) ) {
+			$ua = strtolower( sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) );
+
+			if ( preg_match( '/bot|crawl|spider|slurp|curl|wget|python/i', $ua ) ) {
+				wp_die( '0', '', array( 'response' => 204 ) );
+			}
+		}
+
+		self::record_visit();
+		wp_die( '1', '', array( 'response' => 200 ) );
 	}
 
 	/**
@@ -266,6 +315,16 @@ class SB_Stats {
 	 * @return array
 	 */
 	public static function visits() {
+		// اگر افزونه آمار روی سایت نصب است، اعداد همان خوانده می‌شود.
+		// این تنها راه درست روی سایت‌هایی است که صفحه‌شان کش می‌شود.
+		if ( class_exists( 'SB_Analytics' ) ) {
+			$external = SB_Analytics::external();
+
+			if ( is_array( $external ) && ! empty( $external['available'] ) ) {
+				return $external;
+			}
+		}
+
 		global $wpdb;
 
 		self::ensure_table();
@@ -328,6 +387,8 @@ class SB_Stats {
 
 		return array(
 			'available'  => true,
+			'source'     => 'internal',
+			'source_label' => 'شمارنده سایت‌بان',
 			'today'      => (int) ( $row ? $row['views'] : 0 ),
 			'today_uniq' => (int) ( $row ? $row['visitors'] : 0 ),
 			'yesterday'  => (int) ( $y_row ? $y_row['views'] : 0 ),

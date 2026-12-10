@@ -503,4 +503,180 @@
 			}
 		};
 	});
+	/**
+	 * برچسب فارسی سطح دسترسی دستگاه.
+	 *
+	 * @param {string} scope سطح.
+	 * @returns {string}
+	 */
+	function scopeLabel(scope) {
+		return { admin: 'مدیر کامل', write: 'ویرایشگر', read: 'فقط مشاهده' }[scope] || scope || '—';
+	}
+
+	/* ---------- تنظیمات سایت ---------- */
+
+	App.register('site-settings', async function () {
+		if (!App.module('site')) {
+			return { html: UI.empty('gear', 'بخش سایت خاموش است.'), title: 'تنظیمات سایت' };
+		}
+
+		var data = await API.get('/site/settings');
+		var canEdit = !!data.can_edit;
+		var disabled = canEdit ? '' : ' disabled';
+
+		var roleOptions = (data.role_slugs || []).map(function (slug, index) {
+			return '<option value="' + UI.esc(slug) + '"' + (data.default_role === slug ? ' selected' : '') + '>' +
+				UI.esc((data.roles || [])[index] || slug) + '</option>';
+		}).join('');
+
+		var html =
+			'<div class="card">' +
+			'<div class="card-title">' + Icons.svg('globe', 17) + ' هویت سایت</div>' +
+			'<div class="field"><label>عنوان سایت</label><input class="input" id="s-title" value="' + UI.esc(data.title) + '"' + disabled + ' /></div>' +
+			'<div class="field"><label>توضیح کوتاه</label><input class="input" id="s-tagline" value="' + UI.esc(data.tagline) + '"' + disabled + ' /></div>' +
+			'<div class="field"><label>ایمیل مدیر</label><input class="input" id="s-email" dir="ltr" value="' + UI.esc(data.admin_email) + '"' + disabled + ' /></div>' +
+			'<div class="tiny muted">آدرس سایت: <span dir="ltr">' + UI.esc(data.url) + '</span></div>' +
+			'</div>' +
+
+			'<div class="card">' +
+			'<div class="card-title">' + Icons.svg('headline', 17) + ' نمایش محتوا</div>' +
+			'<div class="field"><label>تعداد نوشته در هر صفحه</label><input class="input" id="s-per-page" inputmode="numeric" value="' + UI.num(data.posts_per_page) + '"' + disabled + ' /></div>' +
+			'<div class="tiny muted">ساختار پیوند: <span dir="ltr">' + UI.esc(data.permalink || 'ساده') + '</span></div>' +
+			'</div>' +
+
+			'<div class="card">' +
+			'<div class="card-title">' + Icons.svg('comment', 17) + ' دیدگاه و عضویت</div>' +
+			'<label class="row-between small" style="padding:8px 0;border-bottom:1px dashed var(--line)">' +
+			'<span>دیدگاه‌ها روی نوشته‌های تازه باز باشد</span>' +
+			'<input type="checkbox" id="s-comments"' + (data.comments_open ? ' checked' : '') + disabled + ' /></label>' +
+			'<label class="row-between small" style="padding:8px 0;border-bottom:1px dashed var(--line)">' +
+			'<span>ثبت‌نام کاربران باز باشد</span>' +
+			'<input type="checkbox" id="s-register"' + (data.users_can_register ? ' checked' : '') + disabled + ' /></label>' +
+			'<div class="field" style="margin-top:10px"><label>نقش پیش‌فرض کاربر جدید</label>' +
+			'<select class="select" id="s-role"' + disabled + '>' + roleOptions + '</select></div>' +
+			'</div>' +
+
+			'<div class="card">' +
+			'<div class="card-title">' + Icons.svg('clock', 17) + ' زمان و زبان</div>' +
+			'<div class="row-between small"><span class="muted">منطقه زمانی</span><span>' + UI.esc(data.timezone) + '</span></div>' +
+			'<div class="row-between small"><span class="muted">قالب تاریخ</span><span dir="ltr">' + UI.esc(data.date_format) + '</span></div>' +
+			'<div class="row-between small"><span class="muted">زبان</span><span>' + UI.esc(data.language) + '</span></div>' +
+			'</div>' +
+
+			(canEdit
+				? '<button class="btn btn-primary btn-block" id="save-site-settings">' + Icons.svg('check', 18) + ' ذخیره تنظیمات</button>'
+				: '<div class="notice warn">برای تغییر تنظیمات سایت به سطح دسترسی «مدیر کامل» نیاز است.</div>') +
+
+			'<button class="btn btn-block" id="open-wp-settings" style="margin-top:8px">' + Icons.svg('gear', 16) + ' تنظیمات کامل در پیشخوان وردپرس</button>';
+
+		return {
+			html: html,
+			title: 'تنظیمات سایت',
+			back: true,
+			mount: function (root) {
+				var wpButton = root.querySelector('#open-wp-settings');
+
+				if (wpButton) {
+					wpButton.addEventListener('click', function () {
+						if (API.site) {
+							App.openUrl(API.site.base + '/wp-admin/options-general.php');
+						}
+					});
+				}
+
+				var save = root.querySelector('#save-site-settings');
+
+				if (!save) {
+					return;
+				}
+
+				save.addEventListener('click', async function () {
+					save.disabled = true;
+					save.innerHTML = '<span class="spin"></span> ذخیره…';
+
+					try {
+						await API.put('/site/settings', {
+							title: root.querySelector('#s-title').value,
+							tagline: root.querySelector('#s-tagline').value,
+							admin_email: root.querySelector('#s-email').value,
+							posts_per_page: Number(root.querySelector('#s-per-page').value) || 10,
+							comments_open: root.querySelector('#s-comments').checked,
+							users_can_register: root.querySelector('#s-register').checked,
+							default_role: root.querySelector('#s-role').value
+						});
+
+						UI.toast('تنظیمات سایت ذخیره شد', 'ok');
+						App.session = null;
+					} catch (error) {
+						UI.toast(error.message, 'err');
+					}
+
+					save.disabled = false;
+					save.innerHTML = Icons.svg('check', 18) + ' ذخیره تنظیمات';
+				});
+			}
+		};
+	});
+
+	/* ---------- درباره ---------- */
+
+	App.register('about', async function () {
+		var site = (App.session && App.session.site) || {};
+		var profile = (App.session && App.session.profile) || {};
+		var user = (App.session && App.session.user) || {};
+		var version = App.version();
+
+		var html =
+			'<div class="about-hero">' +
+			'<div class="about-logo">' + Icons.svg('shield', 34) + '</div>' +
+			'<h2>سایت‌بان</h2>' +
+			'<p class="tiny">مدیریت سایت وردپرس از گوشی</p>' +
+			'<span class="pill">نسخه ' + UI.esc(version) + '</span>' +
+			'</div>' +
+
+			'<div class="card">' +
+			'<div class="card-title">' + Icons.svg('globe', 17) + ' سایت متصل</div>' +
+			'<div class="row-between small"><span class="muted">نام</span><span>' + UI.esc(site.name || '—') + '</span></div>' +
+			'<div class="row-between small"><span class="muted">آدرس</span><span dir="ltr">' + UI.esc((site.url || '').replace(/^https?:\/\//, '')) + '</span></div>' +
+			'<div class="row-between small"><span class="muted">وردپرس</span><span>' + UI.esc(site.wp_version || '—') + '</span></div>' +
+			'<div class="row-between small"><span class="muted">افزونه سایت‌بان</span><span>' + UI.esc(site.plugin_version || '—') + '</span></div>' +
+			(profile.label ? '<div class="row-between small"><span class="muted">نوع سایت</span><span>' + UI.esc(profile.label) + '</span></div>' : '') +
+			'</div>' +
+
+			'<div class="card">' +
+			'<div class="card-title">' + Icons.svg('users', 17) + ' حساب شما</div>' +
+			'<div class="row-between small"><span class="muted">نام</span><span>' + UI.esc(user.name || '—') + '</span></div>' +
+			'<div class="row-between small"><span class="muted">ایمیل</span><span dir="ltr">' + UI.esc(user.email || '—') + '</span></div>' +
+			'<div class="row-between small"><span class="muted">سطح دستگاه</span><span>' + UI.esc(scopeLabel((App.session.device || {}).scope)) + '</span></div>' +
+			'</div>' +
+
+			'<div class="card">' +
+			'<div class="card-title">' + Icons.svg('lock', 17) + ' امنیت</div>' +
+			'<p class="tiny muted">این برنامه رمز وردپرس شما را ذخیره نمی‌کند. هر گوشی یک کلید اختصاصی دارد و هر درخواست امضای HMAC دارد.</p>' +
+			'<p class="tiny muted" style="margin-top:6px">برای قطع دسترسی این گوشی، از پیشخوان سایت → سایت‌بان → اتصال اپ اقدام کنید.</p>' +
+			'</div>' +
+
+			'<div class="card">' +
+			'<div class="card-title">' + Icons.svg('sparkle', 17) + ' امکانات</div>' +
+			'<div class="about-features">' +
+			[
+				{ icon: 'pen', text: 'نوشتن و ویرایش مطلب با فیلدهای خود سایت' },
+				{ icon: 'chart', text: 'آمار محتوا و بازدید' },
+				{ icon: 'cart', text: 'سفارش‌ها و محصولات ووکامرس' },
+				{ icon: 'comment', text: 'تأیید و پاسخ دیدگاه‌ها' },
+				{ icon: 'puzzle', text: 'نصب و مدیریت افزونه‌ها' },
+				{ icon: 'image', text: 'آپلود و مدیریت رسانه' },
+				{ icon: 'users', text: 'مدیریت کاربران و نقش‌ها' },
+				{ icon: 'pulse', text: 'سلامت، بروزرسانی و امنیت' }
+			].map(function (item) {
+				return '<div class="about-feature">' + Icons.svg(item.icon, 16) + '<span>' + item.text + '</span></div>';
+			}).join('') +
+			'</div>' +
+			'</div>' +
+
+			'<p class="tiny muted" style="text-align:center;padding:10px 0 24px">سایت‌بان — بدون سرور واسط، داده‌ها از سایت خودتان خارج نمی‌شود.</p>';
+
+		return { html: html, title: 'درباره', back: true };
+	});
+
 })();

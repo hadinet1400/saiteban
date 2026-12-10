@@ -1350,16 +1350,21 @@
 			var yesterdayVisits = Number(visits.yesterday || 0);
 			var vdelta = yesterdayVisits > 0 ? Math.round(((todayVisits - yesterdayVisits) / yesterdayVisits) * 100) : 0;
 			var maxVisit = Math.max.apply(null, (visits.series || [0]).concat([1]));
+			var sourceLabel = visits.source_label || '';
 
 			html += '<div class="card visit-card">' +
-				'<div class="card-title">' + Icons.svg('chart', 17) + ' بازدید سایت</div>' +
+				'<div class="card-title">' + Icons.svg('chart', 17) + ' بازدید سایت' +
+				(sourceLabel ? '<span class="tiny muted" style="font-weight:500">' + UI.esc(sourceLabel) + '</span>' : '') +
+				'</div>' +
 				'<div class="visit-head">' +
 				'<div class="visit-big"><span class="visit-num">' + UI.num(todayVisits) + '</span>' +
 				'<span class="tiny muted">بازدید امروز</span></div>' +
 				'<div class="visit-side">' +
-				'<div class="tiny"><span class="muted">یکتا: </span><strong>' + UI.num(visits.today_uniq || 0) + '</strong></div>' +
+				'<div class="tiny"><span class="muted">یکتای امروز: </span><strong>' + UI.num(visits.today_uniq || 0) + '</strong></div>' +
 				'<div class="tiny"><span class="muted">۷ روز: </span><strong>' + UI.num(visits.week || 0) + '</strong></div>' +
-				'<div class="tiny"><span class="muted">کل: </span><strong>' + UI.num(visits.total || 0) + '</strong></div>' +
+				(Number(visits.total) > 0
+					? '<div class="tiny"><span class="muted">کل: </span><strong>' + UI.num(visits.total) + '</strong></div>'
+					: '') +
 				'</div>' +
 				'</div>' +
 				(yesterdayVisits > 0
@@ -1370,6 +1375,15 @@
 					return '<div class="visit-bar" title="' + UI.num(value) + '"><span style="height:' + height + '%"></span>' +
 						'<em>' + UI.esc((visits.labels || [])[index] || '') + '</em></div>';
 				}).join('') + '</div>' +
+				(visits.source === 'internal'
+					? '<p class="tiny muted" style="margin-top:8px">شمارنده داخلی سایت‌بان. برای اعداد دقیق‌تر، افزونه آمار (مثل WP Statistics) را روی سایت فعال کنید.</p>'
+					: '') +
+				'</div>';
+		} else {
+			html += '<div class="card">' +
+				'<div class="card-title">' + Icons.svg('chart', 17) + ' بازدید سایت</div>' +
+				'<p class="small muted">هنوز آماری ثبت نشده است.</p>' +
+				'<p class="tiny muted" style="margin-top:6px">شمارش از اولین بازدید صفحه‌های سایت شروع می‌شود. اگر افزونه آمار (WP Statistics، Koko، Slimstat) روی سایت فعال باشد، اعداد همان‌ها نمایش داده می‌شود.</p>' +
 				'</div>';
 		}
 

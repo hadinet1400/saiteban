@@ -30,8 +30,15 @@ class SB_Fields {
 
 	const CACHE_KEY = 'sb_fields_map';
 
-	/** کلیدهایی که فیلد فرم نیستند و نباید نمایش داده شوند. */
-	const IGNORE_PREFIXES = array( '_', 'sb_', 'wp_', '_wp', 'rank_math', 'yoast', '_yoast', 'elementor', 'sitepress', 'polylang' );
+	/**
+	 * پیشوندهایی که فیلد فرم نیستند.
+	 *
+	 * نکته مهم: زیرخط تنها («_») عمداً در این فهرست نیست. بیشتر افزونه‌ها و
+	 * قالب‌ها فیلدهای سفارشی خود را با زیرخط ذخیره می‌کنند (مثل _movie_year،
+	 * _film_genre یا _news_source)؛ رد کردن همه آن‌ها باعث می‌شد فیلدهای
+	 * واقعی سایت در اپ دیده نشوند.
+	 */
+	const IGNORE_PREFIXES = array( 'sb_', 'wp_', 'rank_math', 'yoast', 'elementor', 'sitepress', 'polylang', '_transient', '_site_transient' );
 
 	/** کلیدهای پرکاربرد خود وردپرس/افزونه‌ها که فرم نیستند. */
 	const IGNORE_KEYS = array(
@@ -40,8 +47,20 @@ class SB_Fields {
 		'_thumbnail_id',
 		'_wp_page_template',
 		'_wp_old_slug',
+		'_wp_old_date',
 		'_encloseme',
 		'_pingme',
+		'_menu_item_type',
+		'_menu_item_menu_item_parent',
+		'_menu_item_object_id',
+		'_menu_item_object',
+		'_menu_item_target',
+		'_menu_item_classes',
+		'_menu_item_xfn',
+		'_menu_item_url',
+		'_customize_changeset_uuid',
+		'_jetpack_',
+		'_yoast_wpseo_',
 		'total_sales',
 		'_sku',
 		'_price',
@@ -271,15 +290,22 @@ class SB_Fields {
 		$ids  = array_map( 'intval', $post_ids );
 		$list = implode( ',', $ids );
 
-		// فقط کلیدهایی که روی چند نوشته تکرار شده‌اند؛ متای یک‌بارمصرف فیلد نیست.
+		// کلیدهایی که روی چند نوشته تکرار شده‌اند فیلد واقعی‌اند؛ متای یک‌بارمصرف
+		// فیلد نیست. روی سایت‌های کوچک که نوشته کم دارند، تکرار یک‌بار هم کافی است
+		// تا فیلدهای قالب/افزونه از دست نروند.
+		$min_used = count( $ids ) >= 5 ? 2 : 1;
+
 		$rows = $wpdb->get_results(
-			"SELECT meta_key, COUNT(DISTINCT post_id) AS used
-			FROM {$wpdb->postmeta}
-			WHERE post_id IN ({$list})
-			GROUP BY meta_key
-			HAVING used >= 2
-			ORDER BY used DESC
-			LIMIT 80", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$wpdb->prepare(
+				"SELECT meta_key, COUNT(DISTINCT post_id) AS used
+				FROM {$wpdb->postmeta}
+				WHERE post_id IN ({$list})
+				GROUP BY meta_key
+				HAVING used >= %d
+				ORDER BY used DESC
+				LIMIT 80", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$min_used
+			),
 			ARRAY_A
 		);
 
@@ -329,9 +355,11 @@ class SB_Fields {
 			return true;
 		}
 
-		// کلیدهای داخلی با زیرخط شروع می‌شوند.
-		if ( 0 === strpos( $key, '_' ) ) {
-			return true;
+		// کلیدهای داخلی خود وردپرس و ابزارهای سئو.
+		foreach ( array( '_yoast_wpseo', '_rank_math', '_aioseo', '_jetpack', '_elementor', '_wp_', '_edit_', '_thumbnail_', '_menu_item_' ) as $internal ) {
+			if ( 0 === strpos( $key, $internal ) ) {
+				return true;
+			}
 		}
 
 		foreach ( self::IGNORE_PREFIXES as $prefix ) {

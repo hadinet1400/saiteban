@@ -2357,3 +2357,76 @@ body.lock-screen .app {
 	line-height: 1.6;
 	padding: 0 8px;
 }
+
+/* ---------- صفحه درباره ---------- */
+.about-hero {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 4px;
+	text-align: center;
+	padding: 26px 18px 20px;
+	margin-bottom: 14px;
+	border-radius: 22px;
+	color: #fff;
+	background:
+		radial-gradient(120% 140% at 50% 0%, rgba(16, 185, 129, .5) 0%, transparent 60%),
+		linear-gradient(160deg, #0f766e, #0b3b3a);
+	box-shadow: 0 14px 30px rgba(15, 118, 110, .26);
+}
+
+.about-logo {
+	width: 64px;
+	height: 64px;
+	border-radius: 20px;
+	display: grid;
+	place-items: center;
+	background: rgba(255, 255, 255, .16);
+	margin-bottom: 6px;
+}
+
+.about-hero h2 {
+	margin: 0;
+	font-size: 20px;
+	font-weight: 800;
+}
+
+.about-hero p {
+	margin: 0;
+	opacity: .85;
+}
+
+.about-hero .pill {
+	margin-top: 8px;
+	background: rgba(255, 255, 255, .2);
+	border-color: transparent;
+	color: #fff;
+}
+
+.about-features {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 8px;
+}
+
+.about-feature {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	padding: 8px 10px;
+	border-radius: 12px;
+	background: var(--surface-2);
+	border: 1px solid var(--line);
+	font-size: 11.5px;
+	color: var(--text);
+}
+
+.about-feature svg {
+	color: var(--brand);
+}
+
+@media (max-width: 360px) {
+	.about-features {
+		grid-template-columns: 1fr;
+	}
+}

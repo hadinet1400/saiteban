@@ -33,7 +33,12 @@
 			links.push({ path: 'site', icon: 'globe', title: 'سایت و قالب', sub: 'نمای کلی، قالب، تنظیمات، لاگ' });
 		}
 
-		links.push({ path: 'settings', icon: 'gear', title: 'تنظیمات اپ', sub: 'بخش‌ها، تلگرام، لایسنس' });
+		if (modules.site) {
+			links.push({ path: 'site-settings', icon: 'gear', title: 'تنظیمات سایت', sub: 'عنوان، نمایش محتوا، دیدگاه، عضویت' });
+		}
+
+		links.push({ path: 'settings', icon: 'sparkle', title: 'تنظیمات اپ', sub: 'ظاهر، بخش‌ها، تلگرام، لایسنس' });
+		links.push({ path: 'about', icon: 'shield', title: 'درباره', sub: 'نسخه، سایت متصل و امکانات' });
 
 		var html =
 			'<div class="card">' +

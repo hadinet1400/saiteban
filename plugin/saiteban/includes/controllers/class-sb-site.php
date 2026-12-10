@@ -192,8 +192,17 @@ class SB_Site {
 			'users_can_register'  => (bool) get_option( 'users_can_register' ),
 			'default_role'     => (string) get_option( 'default_role' ),
 			'front_page'       => 'posts' === get_option( 'show_on_front' ) ? 'posts' : (int) get_option( 'page_on_front' ),
-			'editable'         => array( 'title', 'tagline' ),
+			'front_page_id'    => (int) get_option( 'page_on_front' ),
+			'posts_page_id'    => (int) get_option( 'page_for_posts' ),
+			'editable'         => array( 'title', 'tagline', 'posts_per_page', 'comments_open', 'users_can_register', 'default_role', 'front_page_id', 'date_format', 'time_format', 'admin_email' ),
 			'can_edit'         => current_user_can( 'manage_options' ),
+			'roles'            => array_map(
+				static function ( $role ) {
+					return (string) $role['name'];
+				},
+				array_values( wp_roles()->roles )
+			),
+			'role_slugs'       => array_keys( wp_roles()->roles ),
 		);
 	}
 
@@ -221,6 +230,54 @@ class SB_Site {
 		if ( $request->has_param( 'tagline' ) ) {
 			update_option( 'blogdescription', sanitize_text_field( (string) $request->get_param( 'tagline' ) ) );
 			$changes[] = 'توضیح کوتاه';
+		}
+
+		if ( $request->has_param( 'admin_email' ) ) {
+			$email = sanitize_email( (string) $request->get_param( 'admin_email' ) );
+
+			if ( is_email( $email ) ) {
+				update_option( 'admin_email', $email );
+				$changes[] = 'ایمیل مدیر';
+			}
+		}
+
+		if ( $request->has_param( 'posts_per_page' ) ) {
+			update_option( 'posts_per_page', max( 1, min( 100, (int) $request->get_param( 'posts_per_page' ) ) ) );
+			$changes[] = 'تعداد نوشته در هر صفحه';
+		}
+
+		if ( $request->has_param( 'comments_open' ) ) {
+			$open = filter_var( $request->get_param( 'comments_open' ), FILTER_VALIDATE_BOOLEAN );
+			update_option( 'default_comment_status', $open ? 'open' : 'closed' );
+			$changes[] = 'وضعیت پیش‌فرض دیدگاه';
+		}
+
+		if ( $request->has_param( 'users_can_register' ) ) {
+			update_option( 'users_can_register', filter_var( $request->get_param( 'users_can_register' ), FILTER_VALIDATE_BOOLEAN ) ? 1 : 0 );
+			$changes[] = 'ثبت‌نام کاربران';
+		}
+
+		if ( $request->has_param( 'default_role' ) ) {
+			$role  = sanitize_key( (string) $request->get_param( 'default_role' ) );
+			$valid = array_keys( wp_roles()->roles );
+
+			if ( in_array( $role, $valid, true ) ) {
+				update_option( 'default_role', $role );
+				$changes[] = 'نقش پیش‌فرض';
+			}
+		}
+
+		if ( $request->has_param( 'front_page_id' ) ) {
+			$page_id = (int) $request->get_param( 'front_page_id' );
+
+			if ( $page_id > 0 && 'page' === get_post_type( $page_id ) ) {
+				update_option( 'show_on_front', 'page' );
+				update_option( 'page_on_front', $page_id );
+				$changes[] = 'صفحه اصلی';
+			} elseif ( 0 === $page_id ) {
+				update_option( 'show_on_front', 'posts' );
+				$changes[] = 'صفحه اصلی';
+			}
 		}
 
 		if ( $changes ) {
