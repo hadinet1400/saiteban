@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SLUG="saiteban"
 VERSION="$(grep -m1 "Version:" "$ROOT/plugin/$SLUG/saiteban.php" | sed 's/.*Version:[[:space:]]*//' | tr -d ' \r')"
 OUT="$ROOT/dist"
-ZIP="$OUT/$SLUG-$VERSION.zip"
+ZIP="$OUT/$SLUG.zip"
 
 mkdir -p "$OUT"
 rm -f "$ZIP"
@@ -29,5 +29,5 @@ with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as z:
 PY
 fi
 
-echo "ساخته شد: dist/$(basename "$ZIP")"
+echo "ساخته شد: dist/$(basename "$ZIP")   (نسخه $VERSION)"
 echo "حجم: $(du -h "$ZIP" | cut -f1)"

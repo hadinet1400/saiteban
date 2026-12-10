@@ -1,0 +1,62 @@
+name: Release
+
+# با زدن تگ v* (مثلاً v1.1.0) بسته نصبی ساخته و به Releases اضافه می‌شود.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read plugin version
+        id: meta
+        run: |
+          VERSION=$(grep -m1 "Version:" plugin/saiteban/saiteban.php | sed 's/.*Version:[[:space:]]*//' | tr -d ' \r')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Detected version: $VERSION"
+
+      - name: Build plugin zip
+        run: |
+          mkdir -p dist
+          cd plugin
+          # نام فایل داخل بسته باید saiteban/ باشد تا وردپرس درست نصب کند.
+          zip -qr ../dist/saiteban.zip saiteban \
+            -x "*.DS_Store" "*.git*" "*/node_modules/*"
+          cd ..
+          ls -lh dist/
+
+      - name: Verify package
+        run: |
+          unzip -l dist/saiteban.zip | grep -q "saiteban/saiteban.php" || { echo "ساختار بسته درست نیست"; exit 1; }
+          unzip -l dist/saiteban.zip | grep -q "saiteban/app/index.html" || { echo "اپ داخل بسته نیست"; exit 1; }
+          echo "بسته سالم است."
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: سایت‌بان ${{ steps.meta.outputs.version }}
+          tag_name: ${{ github.ref_name }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          body: |
+            **سایت‌بان ${{ steps.meta.outputs.version }}**
+
+            فایل `saiteban.zip` را از بخش Assets دانلود کنید و در وردپرس نصب کنید:
+            افزونه‌ها → افزودن → بارگذاری افزونه.
+
+            اپلیکیشن داخل همین بسته است و بعد از فعال‌سازی، از آدرس
+            `https://دامنه-شما/saiteban/` روی گوشی باز و نصب می‌شود.
+
+            راهنمای کامل: `docs/01-نصب-و-اتصال.md`
+          files: dist/saiteban.zip

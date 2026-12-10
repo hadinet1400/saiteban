@@ -1,3 +1,6 @@
 dist/
 *.zip
 .DS_Store
+.noqte/
+*.log
+node_modules/
