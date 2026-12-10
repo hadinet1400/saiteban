@@ -13,3 +13,4 @@ android/local.properties
 android/app/src/main/assets/www/
 *.apk
 *.aab
+ci-logs/
