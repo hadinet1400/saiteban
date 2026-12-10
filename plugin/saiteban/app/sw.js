@@ -1,21 +1,23 @@
 /* سایت‌بان — سرویس‌ورکر (کش پوسته اپ) */
 'use strict';
 
-var VERSION = 'sb-v6';
+var VERSION = 'sb-v8';
 var SHELL = [
 	'./',
 	'index.html',
-	'css/app.css?v=6',
-	'js/store.js?v=6',
-	'js/ui.js?v=6',
-	'js/api.js?v=6',
-	'js/qr.js?v=6',
-	'js/lock.js?v=6',
-	'js/app.js?v=6',
-	'js/views-sale.js?v=6',
-	'js/views-content.js?v=6',
-	'js/views-system.js?v=6',
-	'js/views-site.js?v=6',
+	'css/app.css?v=7',
+	'js/icons.js?v=7',
+	'js/store.js?v=7',
+	'js/ui.js?v=7',
+	'js/api.js?v=7',
+	'js/qr.js?v=7',
+	'js/lock.js?v=7',
+	'js/app.js?v=7',
+	'js/views-sale.js?v=7',
+	'js/editor.js?v=7',
+	'js/views-content.js?v=7',
+	'js/views-system.js?v=7',
+	'js/views-site.js?v=7',
 	'manifest.webmanifest',
 	'icons/icon-192.png'
 ];
@@ -66,9 +68,17 @@ self.addEventListener('fetch', function (event) {
 		return;
 	}
 
+	// صفحه‌ها همیشه از شبکه و در نبود اینترنت از کش؛ این کار باعث می‌شود
+	// نسخه تازه بلافاصله دیده شود و کاربر مجبور به پاک‌کردن کش نباشد.
 	if (request.mode === 'navigate') {
 		event.respondWith(
-			fetch(request).catch(function () {
+			fetch(request, { cache: 'reload' }).then(function (response) {
+				var copy = response.clone();
+				caches.open(VERSION).then(function (cache) {
+					cache.put('index.html', copy);
+				});
+				return response;
+			}).catch(function () {
 				return caches.match('index.html');
 			})
 		);

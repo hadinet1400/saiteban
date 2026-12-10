@@ -10,7 +10,7 @@
 	/* ---------- سفارش‌ها ---------- */
 
 	App.register('orders', async function (route) {
-		if (!App.session || !App.session.modules.woo) {
+		if (!App.module('woo')) {
 			return { html: UI.empty('🛒', 'بخش فروشگاه در تنظیمات خاموش است.'), title: 'سفارش‌ها' };
 		}
 
@@ -222,7 +222,7 @@
 	/* ---------- محصولات ---------- */
 
 	App.register('products', async function (route) {
-		if (!App.session || !App.session.modules.woo) {
+		if (!App.module('woo')) {
 			return { html: UI.empty('🛍', 'بخش فروشگاه خاموش است.'), title: 'محصولات' };
 		}
 

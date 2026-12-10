@@ -273,6 +273,12 @@ class SB_Content {
 			$data['meta_input'] = array( '_thumbnail_id' => (int) $request->get_param( 'featured_media' ) );
 		}
 
+		$extra = self::extra_meta( $request );
+
+		if ( $extra ) {
+			$data['meta_input'] = array_merge( isset( $data['meta_input'] ) ? $data['meta_input'] : array(), $extra );
+		}
+
 		if ( $request->has_param( 'date' ) ) {
 			$raw = (string) $request->get_param( 'date' );
 			$ts  = strtotime( $raw );
@@ -286,6 +292,56 @@ class SB_Content {
 		}
 
 		return $data;
+	}
+
+	/**
+	 * فیلدهای تخصصی نوشته (سال، امتیاز، ژانر، منبع، زیرنویس).
+	 *
+	 * فقط کلیدهایی ذخیره می‌شوند که در درخواست آمده‌اند؛ مقدار خالی
+	 * کلید را حذف می‌کند تا متای بی‌مصرف ساخته نشود.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return array
+	 */
+	private static function extra_meta( $request ) {
+		$allowed = array(
+			'sb_year'     => 'sanitize_text_field',
+			'sb_rating'   => 'sanitize_text_field',
+			'sb_genre'    => 'sanitize_text_field',
+			'sb_source'   => 'esc_url_raw',
+			'sb_subtitle' => 'sanitize_text_field',
+		);
+
+		$source = $request->get_param( 'meta' );
+
+		if ( ! is_array( $source ) ) {
+			$source = array();
+
+			foreach ( array_keys( $allowed ) as $key ) {
+				if ( $request->has_param( $key ) ) {
+					$source[ $key ] = $request->get_param( $key );
+				}
+			}
+		}
+
+		$out = array();
+
+		foreach ( $allowed as $key => $sanitizer ) {
+			if ( ! array_key_exists( $key, $source ) ) {
+				continue;
+			}
+
+			$value = call_user_func( $sanitizer, (string) $source[ $key ] );
+
+			if ( '' === $value ) {
+				$out[ $key ] = '';
+				continue;
+			}
+
+			$out[ $key ] = $value;
+		}
+
+		return $out;
 	}
 
 	/**
@@ -356,6 +412,9 @@ class SB_Content {
 			'tags'          => is_wp_error( $tags ) ? array() : $tags,
 			'comment_count' => (int) $post->comment_count,
 			'excerpt'       => wp_strip_all_tags( get_the_excerpt( $post ) ),
+			'word_count'    => str_word_count( wp_strip_all_tags( $post->post_content ) ),
+			'reading_time'  => max( 1, (int) ceil( str_word_count( wp_strip_all_tags( $post->post_content ) ) / 200 ) ),
+			'rating'        => (string) get_post_meta( $post->ID, 'sb_rating', true ),
 			'can_edit'      => current_user_can( 'edit_post', $post->ID ),
 		);
 
@@ -363,6 +422,15 @@ class SB_Content {
 			$item['content']     = $post->post_content;
 			$item['excerpt_raw'] = $post->post_excerpt;
 			$item['password']    = ! empty( $post->post_password );
+			$item['meta']        = array();
+
+			foreach ( array( 'sb_year', 'sb_rating', 'sb_genre', 'sb_source', 'sb_subtitle' ) as $key ) {
+				$value = get_post_meta( $post->ID, $key, true );
+
+				if ( '' !== $value && null !== $value ) {
+					$item['meta'][ $key ] = (string) $value;
+				}
+			}
 		}
 
 		return $item;

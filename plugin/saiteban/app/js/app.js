@@ -14,15 +14,31 @@
 	};
 
 	var TABS = [
-		{ name: 'dashboard', label: 'داشبورد', icon: '🏠' },
-		{ name: 'orders', label: 'سفارش‌ها', icon: '🛒', module: 'woo', badge: 'orders_pending' },
-		{ name: 'content', label: 'محتوا', icon: '📝', module: 'content' },
-		{ name: 'health', label: 'سلامت', icon: '🩺', module: 'health' },
-		{ name: 'more', label: 'بیشتر', icon: '☰' }
+		{ name: 'dashboard', label: 'خانه', icon: 'home' },
+		{ name: 'orders', label: 'سفارش‌ها', icon: 'cart', module: 'woo', badge: 'orders_pending' },
+		{ name: 'content', label: 'محتوا', icon: 'pen', module: 'content' },
+		{ name: 'health', label: 'سلامت', icon: 'pulse', module: 'health' },
+		{ name: 'more', label: 'بیشتر', icon: 'menu' }
 	];
 
 	App.register = function (name, page) {
 		App.pages[name] = page;
+	};
+
+	/**
+	 * آیا یک بخش در تنظیمات سایت روشن است.
+	 * اگر نشست هنوز نیامده باشد، روشن فرض می‌شود تا صفحه با خطای
+	 * «modules undefined» باز نشود.
+	 *
+	 * @param {string} name نام بخش.
+	 * @returns {boolean}
+	 */
+	App.module = function (name) {
+		if (!App.session || !App.session.modules || typeof App.session.modules !== 'object') {
+			return true;
+		}
+
+		return App.session.modules[name] !== 0 && App.session.modules[name] !== false;
 	};
 
 	/**
@@ -104,7 +120,7 @@
 
 			return '<a href="#/' + tab.name + '" class="' + (active === tab.name ? 'active' : '') + '">' +
 				badge +
-				'<span class="ico">' + tab.icon + '</span>' +
+				'<span class="ico">' + Icons.svg(tab.icon, 22) + '</span>' +
 				'<span>' + tab.label + '</span>' +
 				'</a>';
 		});
@@ -121,24 +137,24 @@
 		var right = '';
 
 		if (options.back) {
-			right += '<button class="icon-btn" data-action="back" aria-label="بازگشت">‹</button>';
+			right += '<button class="icon-btn" data-action="back" aria-label="بازگشت">' + Icons.svg('back', 20) + '</button>';
 		}
 
-		right += '<button class="icon-btn" data-action="refresh" aria-label="تازه‌سازی">↻</button>';
+		right += '<button class="icon-btn" data-action="refresh" aria-label="تازه‌سازی">' + Icons.svg('refresh', 19) + '</button>';
 
 		if (Store.hasLock()) {
-			right += '<button class="icon-btn" data-action="lock" aria-label="قفل">🔒</button>';
+			right += '<button class="icon-btn" data-action="lock" aria-label="قفل">' + Icons.svg('lock', 19) + '</button>';
 		}
 
-		right += '<button class="icon-btn" data-action="notifications" aria-label="اعلان‌ها">🔔' +
+		right += '<button class="icon-btn" data-action="notifications" aria-label="اعلان‌ها">' + Icons.svg('bell', 19) +
 			(unread > 0 ? '<span class="badge-dot">' + (unread > 9 ? '9+' : UI.num(unread)) + '</span>' : '') +
 			'</button>';
 
 		return '<header class="topbar">' +
 			'<div class="topbar-title">' +
-			'<span class="ico">🛡</span>' +
+			'<span class="topbar-logo">' + Icons.svg('shield', 20) + '</span>' +
 			'<div style="min-width:0">' +
-			'<div>' + UI.esc(options.title || 'سایت‌بان') + '</div>' +
+			'<div class="topbar-page">' + UI.esc(options.title || 'سایت‌بان') + '</div>' +
 			'<span class="site">' + UI.esc(site.name || '') + '</span>' +
 			'</div>' +
 			'</div>' +
@@ -173,7 +189,9 @@
 		var route = parseHash();
 		var page = App.pages[route.name] || App.pages.dashboard;
 
-		if (!App.session) {
+		// صفحه داشبورد خودش نشست را همراه داده می‌آورد؛ درخواست /me اضافه
+		// فقط یک رفت‌وبرگشت کامل به سایت اضافه می‌کند و باز شدن اپ را کند می‌کند.
+		if (!App.session && route.name !== 'dashboard') {
 			try {
 				App.session = await API.get('/me');
 			} catch (error) {
@@ -1159,21 +1177,112 @@
 		App.session = data.session;
 
 		var site = data.session.site;
+		var counts = data.session.counts || {};
 		var woo = data.woo;
 		var health = data.health;
+		var user = data.session.user || {};
 		var symbol = (woo && woo.symbol) || '';
 		var html = '';
 
-		if (data.session.counts.notifications_unread) {
-			html += '<div class="notice">' + UI.num(data.session.counts.notifications_unread) + ' اعلان خوانده‌نشده دارید.</div>';
+		/* ---------- هدر خوش‌آمد ---------- */
+		var hour = new Date().getHours();
+		var greeting = hour < 12 ? 'صبح بخیر' : (hour < 18 ? 'ظهر بخیر' : 'شب بخیر');
+
+		html += '<section class="dash-hero">' +
+			'<div class="dash-hero-main">' +
+			'<div class="dash-hello">' + UI.esc(greeting) + '، ' + UI.esc((user.name || '').split(' ')[0] || 'مدیر') + '</div>' +
+			'<div class="dash-site">' + UI.esc(site.name || '') + '</div>' +
+			'<div class="dash-sub">' + Icons.svg('globe', 13) + ' <span dir="ltr">' + UI.esc((site.url || '').replace(/^https?:\/\//, '').replace(/\/$/, '')) + '</span>' +
+			'<span class="dot-sep"></span>' + Icons.svg('pulse', 13) + ' وردپرس ' + UI.esc(site.wp_version || '') + '</div>' +
+			'</div>' +
+			'<button class="dash-new" data-nav="content/new" aria-label="نوشته جدید">' + Icons.svg('plus', 22) + '</button>' +
+			'</section>';
+
+		/* ---------- هشدارها ---------- */
+		if (counts.notifications_unread) {
+			html += '<div class="notice">' + Icons.svg('bell', 16) + ' ' + UI.num(counts.notifications_unread) + ' اعلان خوانده‌نشده دارید.</div>';
 		}
 
 		if (data.session.license && data.session.license.demo) {
 			html += '<div class="notice">حالت نمایشی فعال است؛ محدودیت لایسنس اعمال نمی‌شود.</div>';
 		} else if (data.session.license && data.session.license.blocking) {
-			html += '<div class="notice warn">لایسنس معتبر نیست: فقط مشاهده فعال است. برای تغییر سایت، لایسنس را از تنظیمات فعال کنید.</div>';
+			html += '<div class="notice warn">لایسنس معتبر نیست: فقط مشاهده فعال است.</div>';
 		}
 
+		/* ---------- آمار سایت ---------- */
+		var stats = [
+			{ label: 'نوشته', value: counts.posts || 0, icon: 'pen', nav: 'content' },
+			{ label: 'برگه', value: counts.pages || 0, icon: 'file', nav: 'content' },
+			{ label: 'دیدگاه', value: counts.comments || 0, icon: 'comment', nav: 'comments' },
+			{ label: 'رسانه', value: counts.media || 0, icon: 'image', nav: 'media' }
+		];
+
+		if (typeof counts.products !== 'undefined') {
+			stats.push({ label: 'محصول', value: counts.products || 0, icon: 'box', nav: 'products' });
+		}
+
+		stats.push({ label: 'کاربر', value: counts.users || 0, icon: 'users', nav: 'users' });
+
+		html += '<section class="stat-grid">' + stats.map(function (item) {
+			return '<button class="stat-card" data-nav="' + item.nav + '">' +
+				'<span class="stat-icon">' + Icons.svg(item.icon, 20) + '</span>' +
+				'<span class="stat-value">' + UI.num(item.value) + '</span>' +
+				'<span class="stat-label">' + item.label + '</span>' +
+				'</button>';
+		}).join('') + '</section>';
+
+		/* ---------- کارهای امروز ---------- */
+		var todos = [];
+
+		if (Number(counts.orders_pending) > 0) {
+			todos.push({
+				icon: 'cart',
+				title: UI.num(counts.orders_pending) + ' سفارش در انتظار',
+				sub: 'وضعیت سفارش‌ها را بررسی کنید',
+				nav: 'orders'
+			});
+		}
+
+		if (Number(counts.comments_pending) > 0) {
+			todos.push({
+				icon: 'comment',
+				title: UI.num(counts.comments_pending) + ' دیدگاه در انتظار تأیید',
+				sub: 'تأیید یا اسپم کنید',
+				nav: 'comments'
+			});
+		}
+
+		if (Number(counts.updates) > 0) {
+			todos.push({
+				icon: 'bolt',
+				title: UI.num(counts.updates) + ' بروزرسانی آماده',
+				sub: 'افزونه، قالب یا هسته وردپرس',
+				nav: 'health'
+			});
+		}
+
+		if (counts.drafts) {
+			todos.push({
+				icon: 'file',
+				title: UI.num(counts.drafts) + ' پیش‌نویس نیمه‌کاره',
+				sub: 'ادامه بدهید و منتشر کنید',
+				nav: 'content'
+			});
+		}
+
+		if (todos.length) {
+			html += '<div class="card">' +
+				'<div class="card-title">' + Icons.svg('bolt', 17) + ' کارهای امروز</div>' +
+				'<div class="todo-list">' + todos.map(function (item) {
+					return '<button class="todo" data-nav="' + item.nav + '">' +
+						'<span class="todo-icon">' + Icons.svg(item.icon, 18) + '</span>' +
+						'<span class="todo-body"><strong>' + item.title + '</strong><span class="tiny muted">' + item.sub + '</span></span>' +
+						'<span class="todo-arrow">' + Icons.svg('back', 16) + '</span>' +
+						'</button>';
+				}).join('') + '</div></div>';
+		}
+
+		/* ---------- ووکامرس ---------- */
 		if (woo) {
 			var today = Number(woo.revenue.today || 0);
 			var yesterday = Number(woo.revenue.yesterday || 0);
@@ -1198,7 +1307,7 @@
 
 			if (woo.low_stock && woo.low_stock.length) {
 				html += '<div class="card">' +
-					'<div class="card-title">موجودی رو به اتمام</div>' +
+					'<div class="card-title">' + Icons.svg('box', 17) + ' موجودی رو به اتمام</div>' +
 					'<div class="stack">' +
 					woo.low_stock.map(function (item) {
 						return '<div class="row-between small"><span>' + UI.esc(UI.trim(item.name, 42)) + '</span><span class="pill warn">' + UI.num(item.stock) + ' عدد</span></div>';
@@ -1207,6 +1316,7 @@
 			}
 		}
 
+		/* ---------- سلامت ---------- */
 		if (health) {
 			html += '<div class="card">' +
 				'<div class="row" style="gap:16px">' +
@@ -1225,10 +1335,11 @@
 				'</div>';
 		}
 
+		/* ---------- رویدادها ---------- */
 		var notifications = data.notifications || [];
 
 		html += '<div class="card">' +
-			'<div class="card-title">رویدادهای اخیر</div>';
+			'<div class="card-title">' + Icons.svg('clock', 17) + ' رویدادهای اخیر</div>';
 
 		if (!notifications.length) {
 			html += '<div class="empty small">فعلاً رویدادی ثبت نشده است.</div>';
@@ -1244,13 +1355,14 @@
 
 		html += '</div>';
 
+		/* ---------- آخرین محتوا ---------- */
 		var recent = (data.content && data.content.recent) || [];
 
 		if (recent.length) {
 			html += '<div class="card">' +
 				'<div class="card-title">آخرین تغییرات محتوا<span class="link" data-nav="content">همه</span></div>' +
 				'<div class="stack">' + recent.map(function (post) {
-					return '<div class="row-between small">' +
+					return '<div class="row-between small" data-nav="content/' + post.id + '" style="cursor:pointer">' +
 						'<span>' + UI.esc(UI.trim(post.title, 40)) + '</span>' +
 						UI.statusPill(post.status) +
 						'</div>';
@@ -1261,7 +1373,7 @@
 
 		return {
 			html: html,
-			title: 'داشبورد',
+			title: 'خانه',
 			mount: function (root) {
 				root.addEventListener('click', function (event) {
 					var nav = event.target.closest('[data-nav]');

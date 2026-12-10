@@ -12,28 +12,28 @@
 		var links = [];
 
 		if (modules.woo) {
-			links.push({ path: 'products', icon: '🛍', title: 'محصولات', sub: 'قیمت و موجودی' });
+			links.push({ path: 'products', icon: 'box', title: 'محصولات', sub: 'قیمت و موجودی' });
 		}
 		if (modules.media) {
-			links.push({ path: 'media', icon: '🖼', title: 'رسانه', sub: 'آپلود و مدیریت فایل' });
+			links.push({ path: 'media', icon: 'image', title: 'رسانه', sub: 'آپلود و مدیریت فایل' });
 		}
 		if (modules.comments) {
-			links.push({ path: 'comments', icon: '💬', title: 'دیدگاه‌ها', sub: 'تأیید و پاسخ' });
+			links.push({ path: 'comments', icon: 'comment', title: 'دیدگاه‌ها', sub: 'تأیید و پاسخ' });
 		}
 		if (modules.health) {
-			links.push({ path: 'health', icon: '🩺', title: 'سلامت و امنیت', sub: 'بروزرسانی، کش، ورودها' });
+			links.push({ path: 'health', icon: 'pulse', title: 'سلامت و امنیت', sub: 'بروزرسانی، کش، ورودها' });
 		}
 		if (modules.users) {
-			links.push({ path: 'users', icon: '👥', title: 'کاربران', sub: 'نقش‌ها و رمز عبور' });
+			links.push({ path: 'users', icon: 'users', title: 'کاربران', sub: 'نقش‌ها و رمز عبور' });
 		}
 		if (modules.plugins) {
-			links.push({ path: 'plugins', icon: '🧩', title: 'افزونه‌ها', sub: 'نصب، فعال/غیرفعال و حذف' });
+			links.push({ path: 'plugins', icon: 'puzzle', title: 'افزونه‌ها', sub: 'نصب، فعال/غیرفعال و حذف' });
 		}
 		if (modules.site) {
-			links.push({ path: 'site', icon: '🌐', title: 'سایت و قالب', sub: 'نمای کلی، قالب، تنظیمات، لاگ' });
+			links.push({ path: 'site', icon: 'globe', title: 'سایت و قالب', sub: 'نمای کلی، قالب، تنظیمات، لاگ' });
 		}
 
-		links.push({ path: 'settings', icon: '⚙️', title: 'تنظیمات اپ', sub: 'بخش‌ها، تلگرام، لایسنس' });
+		links.push({ path: 'settings', icon: 'gear', title: 'تنظیمات اپ', sub: 'بخش‌ها، تلگرام، لایسنس' });
 
 		var html =
 			'<div class="card">' +
@@ -63,7 +63,7 @@
 
 			'<div class="list">' + links.map(function (item) {
 				return '<div class="list-item" data-nav="' + item.path + '">' +
-					'<span style="font-size:20px">' + item.icon + '</span>' +
+					'<span class="menu-ico">' + Icons.svg(item.icon, 20) + '</span>' +
 					'<div class="main"><div class="title">' + UI.esc(item.title) + '</div>' +
 					'<div class="meta">' + UI.esc(item.sub) + '</div></div>' +
 					'<span class="muted">›</span>' +
@@ -75,7 +75,7 @@
 			Store.sites().map(function (item) {
 				var active = API.site && API.site.id === item.id;
 				return '<div class="site-switch ' + (active ? 'active' : '') + '" data-switch="' + UI.esc(item.id) + '">' +
-					'<span style="font-size:18px">🌐</span>' +
+					'<span class="menu-ico">' + Icons.svg('globe', 18) + '</span>' +
 					'<div style="flex:1;min-width:0">' +
 					'<div class="small" style="font-weight:600">' + UI.esc(item.name) + (active ? ' ✓' : '') + '</div>' +
 					'<div class="tiny muted" dir="ltr" style="overflow:hidden;text-overflow:ellipsis">' + UI.esc(item.base) + '</div>' +
@@ -235,7 +235,7 @@
 	/* ---------- سلامت ---------- */
 
 	App.register('health', async function () {
-		if (!App.session || !App.session.modules.health) {
+		if (!App.module('health')) {
 			return { html: UI.empty('🩺', 'بخش سلامت خاموش است.'), title: 'سلامت' };
 		}
 
@@ -476,7 +476,7 @@
 	/* ---------- کاربران ---------- */
 
 	App.register('users', async function () {
-		if (!App.session || !App.session.modules.users) {
+		if (!App.module('users')) {
 			return { html: UI.empty('👥', 'بخش کاربران خاموش است.'), title: 'کاربران' };
 		}
 

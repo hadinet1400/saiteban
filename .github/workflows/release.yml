@@ -55,7 +55,7 @@ jobs:
           mkdir -p dist
           cd plugin
           # نام فایل داخل بسته باید saiteban/ باشد تا وردپرس درست نصب کند.
-          zip -qr ../dist/saiteban.zip saiteban \
+          zip -qr9 ../dist/saiteban.zip saiteban \
             -x "*.DS_Store" "*.git*" "*/node_modules/*"
           cd ..
           ls -lh dist/

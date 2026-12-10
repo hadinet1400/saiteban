@@ -7,7 +7,7 @@
 	/* ---------- افزونه‌ها ---------- */
 
 	App.register('plugins', async function () {
-		if (!App.session || !App.session.modules.plugins) {
+		if (!App.module('plugins')) {
 			return { html: UI.empty('🧩', 'بخش افزونه‌ها خاموش است.'), title: 'افزونه‌ها' };
 		}
 
@@ -246,7 +246,7 @@
 	/* ---------- سایت ---------- */
 
 	App.register('site', async function () {
-		if (!App.session || !App.session.modules.site) {
+		if (!App.module('site')) {
 			return { html: UI.empty('🌐', 'بخش سایت خاموش است.'), title: 'سایت' };
 		}
 
@@ -356,7 +356,7 @@
 	/* ---------- قالب‌ها ---------- */
 
 	App.register('themes', async function () {
-		if (!App.session || !App.session.modules.site) {
+		if (!App.module('site')) {
 			return { html: UI.empty('🎨', 'بخش سایت خاموش است.'), title: 'قالب‌ها' };
 		}
 
@@ -410,7 +410,7 @@
 	/* ---------- لاگ خطا ---------- */
 
 	App.register('logs', async function () {
-		if (!App.session || !App.session.modules.site) {
+		if (!App.module('site')) {
 			return { html: UI.empty('🪵', 'بخش سایت خاموش است.'), title: 'لاگ خطا' };
 		}
 

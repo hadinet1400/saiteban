@@ -13,7 +13,8 @@ rm -f "$ZIP"
 
 cd "$ROOT/plugin"
 if command -v zip >/dev/null 2>&1; then
-	zip -qr "$ZIP" "$SLUG" -x "*.DS_Store" "*/node_modules/*" "*.git*"
+	# -9 بهترین فشرده‌سازی؛ نصب و به‌روزرسانی روی هاست کند سریع‌تر تمام می‌شود.
+	zip -qr9 "$ZIP" "$SLUG" -x "*.DS_Store" "*/node_modules/*" "*.git*" "*.map"
 else
 	python3 - "$ZIP" "$SLUG" <<'PY'
 import sys, zipfile, os
