@@ -217,6 +217,45 @@
 	}
 
 	/**
+	 * نسخه فعلی اپ.
+	 * @returns {string}
+	 */
+	App.version = function () {
+		if (global.SitebanNative && typeof global.SitebanNative.version === 'function') {
+			try {
+				var value = String(global.SitebanNative.version() || '');
+				if (/^\d+(\.\d+)+$/.test(value)) {
+					return value;
+				}
+			} catch (error) {
+				/* نادیده */
+			}
+		}
+		return 'web';
+	};
+
+	/**
+	 * مقایسه دو نسخه عددی.
+	 * @param {string} a نسخه اول.
+	 * @param {string} b نسخه دوم.
+	 * @returns {number} مثبت اگر a بزرگ‌تر باشد.
+	 */
+	App.compareVersions = function (a, b) {
+		var left = String(a || '').split('.').map(function (part) { return parseInt(part, 10) || 0; });
+		var right = String(b || '').split('.').map(function (part) { return parseInt(part, 10) || 0; });
+		var size = Math.max(left.length, right.length);
+
+		for (var i = 0; i < size; i++) {
+			var diff = (left[i] || 0) - (right[i] || 0);
+			if (diff !== 0) {
+				return diff;
+			}
+		}
+
+		return 0;
+	};
+
+	/**
 	 * باز کردن یک آدرس بیرونی (مثل پیشخوان وردپرس).
 	 * در اپ اندروید همان WebView خودش باز می‌کند تا کاربر از برنامه بیرون نرود.
 	 * @param {string} url آدرس.

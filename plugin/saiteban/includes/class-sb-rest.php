@@ -127,6 +127,9 @@ class SB_REST {
 
 			// ورود به پیشخوان وردپرس بدون رمز وردپرس (لینک یک‌بارمصرف).
 			array( 'POST', '/admin-login', array( 'SB_Connect', 'rest_login_link' ), 'admin' ),
+
+			// نسخه اپ اندروید که همین افزونه سرو می‌کند (برای پیشنهاد به‌روزرسانی).
+			array( 'GET', '/app', array( __CLASS__, 'app_info' ), 'read' ),
 		);
 
 		foreach ( $routes as $route ) {
@@ -206,6 +209,31 @@ class SB_REST {
 	public static function device( $request ) {
 		$device = $request->get_attribute( 'sb_device' );
 		return is_array( $device ) ? $device : array();
+	}
+
+	/**
+	 * اطلاعات نسخه اپ اندروید.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public static function app_info() {
+		$apk = SB_App::apk_info();
+
+		return rest_ensure_response(
+			array(
+				'ok'            => true,
+				'plugin_version'=> SAITEBAN_VERSION,
+				'apk'           => array(
+					'available' => (bool) $apk['available'],
+					'version'   => (string) $apk['version'],
+					'size'      => (int) $apk['size'],
+					'sha256'    => (string) $apk['sha256'],
+					'url'       => (string) $apk['url'],
+					'built'     => (string) $apk['built'],
+				),
+				'info_url'      => SB_App::apk_info_url(),
+			)
+		);
 	}
 
 	/**

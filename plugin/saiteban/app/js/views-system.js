@@ -85,6 +85,14 @@
 			}).join('') +
 			'</div>' +
 
+			'<div class="card" id="app-update-card">' +
+			'<div class="card-title">نسخه برنامه</div>' +
+			'<div class="small">نسخه فعلی: <strong>' + UI.esc(App.version()) + '</strong>' +
+			(API.site && API.site.plugin_version ? ' • افزونه: ' + UI.esc(site.plugin_version || '') : '') +
+			'</div>' +
+			'<div id="app-update-slot" class="tiny muted" style="margin-top:8px">در حال بررسی نسخه تازه…</div>' +
+			'</div>' +
+
 			'<div class="card">' +
 			'<div class="card-title">درباره</div>' +
 			'<div class="small muted">' + UI.esc(site.name || '') + '</div>' +
@@ -99,6 +107,42 @@
 			html: html,
 			title: 'بیشتر',
 			mount: function (root) {
+				var updateSlot = root.querySelector('#app-update-slot');
+
+				if (updateSlot) {
+					API.get('/app').then(function (info) {
+						var apk = (info && info.apk) || {};
+						var current = App.version();
+
+						if (!apk.available || !apk.url) {
+							updateSlot.textContent = 'نسخه اندروید روی این سایت میزبانی نمی‌شود.';
+							return;
+						}
+
+						if (current !== 'web' && App.compareVersions(apk.version, current) > 0) {
+							updateSlot.innerHTML =
+								'<div style="margin-bottom:8px">نسخه ' + UI.esc(apk.version) + ' آماده است.</div>' +
+								'<button class="btn btn-block btn-primary" id="app-download">⬇️ دانلود نسخه جدید</button>';
+
+							root.querySelector('#app-download').addEventListener('click', function () {
+								App.openUrl(apk.url);
+							});
+							return;
+						}
+
+						updateSlot.innerHTML =
+							'نسخه ' + UI.esc(apk.version) + ' روی سایت شما آماده است' +
+							(current === 'web' ? ' (این نسخه در مرورگر اجرا می‌شود).' : ' و به‌روز هستید.') +
+							'<button class="btn btn-block btn-ghost" id="app-download" style="margin-top:8px">⬇️ دانلود APK</button>';
+
+						root.querySelector('#app-download').addEventListener('click', function () {
+							App.openUrl(apk.url);
+						});
+					}).catch(function () {
+						updateSlot.textContent = 'بررسی نسخه انجام نشد.';
+					});
+				}
+
 				var adminBtn = root.querySelector('#wp-admin');
 
 				if (adminBtn) {

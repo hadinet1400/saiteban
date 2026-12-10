@@ -119,6 +119,7 @@ class SB_Admin {
 		$last_code = get_transient( 'sb_last_code_' . get_current_user_id() );
 		$devices   = SB_Auth::list_devices();
 		$app_url   = SB_App::runtime_url();
+		$apk       = SB_App::apk_info();
 
 		$pair_url = '';
 		$standalone_url = '';

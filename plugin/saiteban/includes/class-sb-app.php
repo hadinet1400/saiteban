@@ -131,6 +131,12 @@ class SB_App {
 
 		$path = str_replace( array( "\0", '..' ), '', $path );
 
+		// فایل APK که همراه افزونه منتشر می‌شود؛ از دامنه خود سایت کاربر سرو می‌شود.
+		if ( 0 === strpos( $path, 'apk/' ) ) {
+			self::serve_apk( substr( $path, 4 ) );
+			return;
+		}
+
 		$base = realpath( SAITEBAN_DIR . 'app' );
 		if ( ! $base ) {
 			status_header( 500 );
@@ -178,6 +184,143 @@ class SB_App {
 		header( 'Content-Length: ' . filesize( $file ) );
 		readfile( $file );
 		exit;
+	}
+
+	/**
+	 * سرو فایل APK یا فهرست نسخه.
+	 *
+	 * @param string $name نام فایل.
+	 */
+	private static function serve_apk( $name ) {
+		$name = basename( str_replace( '..', '', (string) $name ) );
+
+		if ( '' === $name ) {
+			$name = 'saiteban.apk';
+		}
+
+		if ( ! preg_match( '/^[a-z0-9.\-]+\.(apk|json|txt)$/i', $name ) ) {
+			status_header( 404 );
+			nocache_headers();
+			echo 'Not found';
+			exit;
+		}
+
+		$file = SAITEBAN_DIR . 'apk/' . $name;
+
+		if ( ! file_exists( $file ) || ! is_readable( $file ) ) {
+			status_header( 404 );
+			nocache_headers();
+			header( 'Content-Type: text/plain; charset=utf-8' );
+			echo 'این فایل در این نسخه افزونه نیست.';
+			exit;
+		}
+
+		$ext = strtolower( pathinfo( $file, PATHINFO_EXTENSION ) );
+
+		status_header( 200 );
+		header( 'X-Content-Type-Options: nosniff' );
+		header( 'Referrer-Policy: no-referrer' );
+
+		if ( 'apk' === $ext ) {
+			// نوع محتوای درست تا مرورگر و نصب‌کننده فایل را APK بشناسند.
+			header( 'Content-Type: application/vnd.android.package-archive' );
+			header( 'Content-Disposition: attachment; filename="' . $name . '"' );
+			header( 'Cache-Control: public, max-age=3600' );
+			header( 'Accept-Ranges: none' );
+		} else {
+			header( 'Content-Type: application/json; charset=utf-8' );
+			header( 'Cache-Control: no-cache, must-revalidate, max-age=0' );
+		}
+
+		header( 'Content-Length: ' . filesize( $file ) );
+		readfile( $file );
+		exit;
+	}
+
+	/**
+	 * آدرس دانلود APK روی همین سایت.
+	 *
+	 * @return string
+	 */
+	public static function apk_url() {
+		if ( self::pretty_permalinks() ) {
+			return home_url( '/' . SAITEBAN_APP_SLUG . '/apk/saiteban.apk' );
+		}
+
+		return add_query_arg(
+			array(
+				'saiteban_app'  => 1,
+				'saiteban_path' => 'apk/saiteban.apk',
+			),
+			home_url( '/' )
+		);
+	}
+
+	/**
+	 * آدرس فهرست نسخه APK.
+	 *
+	 * @return string
+	 */
+	public static function apk_info_url() {
+		if ( self::pretty_permalinks() ) {
+			return home_url( '/' . SAITEBAN_APP_SLUG . '/apk/version.json' );
+		}
+
+		return add_query_arg(
+			array(
+				'saiteban_app'  => 1,
+				'saiteban_path' => 'apk/version.json',
+			),
+			home_url( '/' )
+		);
+	}
+
+	/**
+	 * اطلاعات APK همراه افزونه.
+	 *
+	 * @return array{version:string,size:int,sha256:string,built:string,url:string,available:bool}
+	 */
+	public static function apk_info() {
+		$file = SAITEBAN_DIR . 'apk/saiteban.apk';
+		$meta = array(
+			'version'   => '',
+			'size'      => 0,
+			'sha256'    => '',
+			'built'     => '',
+			'url'       => '',
+			'available' => false,
+		);
+
+		if ( file_exists( $file ) ) {
+			$meta['available'] = true;
+			$meta['size']      = (int) filesize( $file );
+			$meta['sha256']    = (string) hash_file( 'sha256', $file );
+			$meta['url']       = self::apk_url();
+		}
+
+		$json = SAITEBAN_DIR . 'apk/version.json';
+
+		if ( file_exists( $json ) ) {
+			$data = json_decode( (string) file_get_contents( $json ), true ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+
+			if ( is_array( $data ) ) {
+				foreach ( array( 'version', 'built', 'sha256', 'url' ) as $key ) {
+					if ( ! empty( $data[ $key ] ) && empty( $meta[ $key ] ) ) {
+						$meta[ $key ] = (string) $data[ $key ];
+					}
+				}
+			}
+		}
+
+		if ( '' === $meta['version'] ) {
+			$meta['version'] = SAITEBAN_VERSION;
+		}
+
+		if ( '' === $meta['url'] && $meta['available'] ) {
+			$meta['url'] = self::apk_url();
+		}
+
+		return $meta;
 	}
 
 	/**

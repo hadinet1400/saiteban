@@ -178,12 +178,66 @@ jobs:
           path: dist/saiteban.apk
           retention-days: 30
 
+      - name: Bundle APK into plugin package
+        run: |
+          set -e
+          VERSION=$(grep -m1 "versionName" android/app/build.gradle | sed "s/.*'\(.*\)'.*/\1/")
+          SHA=$(sha256sum dist/saiteban.apk | cut -d' ' -f1)
+          SIZE=$(stat -c%s dist/saiteban.apk)
+
+          # اپ داخل بسته افزونه می‌رود تا از دامنه خود سایت کاربر دانلود شود؛
+          # لینک گیت‌هاب در ایران معمولاً ناقص دانلود می‌شود.
+          mkdir -p plugin/saiteban/apk
+          cp dist/saiteban.apk plugin/saiteban/apk/saiteban.apk
+
+          python3 - "$VERSION" "$SHA" "$SIZE" <<'PYEOF'
+          import json, sys, datetime
+          version, sha, size = sys.argv[1], sys.argv[2], int(sys.argv[3])
+          data = {
+              "version": version,
+              "sha256": sha,
+              "size": size,
+              "built": datetime.datetime.utcnow().replace(microsecond=0).isoformat() + "Z",
+          }
+          with open("plugin/saiteban/apk/version.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, ensure_ascii=False, indent=2)
+          print("version.json:", data)
+          PYEOF
+
+          bash build.sh
+          ls -lh dist/
+
+      - name: Verify bundled APK in package
+        run: |
+          python3 - <<'PYEOF'
+          import hashlib, json, sys, zipfile
+          z = zipfile.ZipFile('dist/saiteban.zip')
+          names = z.namelist()
+          need = ['saiteban/apk/saiteban.apk', 'saiteban/apk/version.json', 'saiteban/saiteban.php']
+          missing = [n for n in need if n not in names]
+          if missing:
+              print('کمبود در بسته:', missing)
+              sys.exit(1)
+          apk = z.read('saiteban/apk/saiteban.apk')
+          meta = json.loads(z.read('saiteban/apk/version.json'))
+          digest = hashlib.sha256(apk).hexdigest()
+          print('APK داخل بسته:', len(apk), 'بایت، نسخه', meta['version'])
+          if digest != meta['sha256']:
+              print('هش با فایل داخل بسته یکی نیست')
+              sys.exit(1)
+          print('بسته با APK سالم است:', len(names), 'فایل')
+          PYEOF
+
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          files: dist/saiteban.apk
+          # بسته افزونه هم همین‌جا گذاشته می‌شود تا APK داخلش تازه باشد.
+          files: |
+            dist/saiteban.apk
+            dist/saiteban.zip
+          overwrite_files: true
           fail_on_unmatched_files: false
 
       - name: Publish download copy
@@ -197,8 +251,8 @@ jobs:
 
           git config user.name "siteban-bot"
           git config user.email "bot@users.noreply.github.com"
-          git add -f download/apk
-          git commit -m "انتشار فایل APK نسخه ${VERSION} برای دانلود مستقیم" || echo "تغییری نبود"
+          git add -f download/apk plugin/saiteban/apk
+          git commit -m "انتشار APK نسخه ${VERSION} و بسته‌بندی آن داخل افزونه" || echo "تغییری نبود"
 
           for i in 1 2 3; do
             git fetch origin main --quiet || true

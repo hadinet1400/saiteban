@@ -18,3 +18,4 @@ android/app/src/main/assets/www/
 
 # پیوست‌های کاربر (نباید در مخزن بروند)
 uploads/
+!plugin/saiteban/apk/*.apk

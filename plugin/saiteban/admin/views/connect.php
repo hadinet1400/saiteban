@@ -8,6 +8,7 @@
  * @var string $app_url
  * @var string $pair_url
  * @var string $connect_url
+ * @var array  $apk
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -38,7 +39,42 @@ $scope_labels = array(
 
 	<div class="sb-grid">
 		<div class="sb-card sb-card--accent">
-			<h2>۱. اپ را باز کنید</h2>
+			<h2>۱. اپ اندروید را نصب کنید</h2>
+
+			<?php if ( ! empty( $apk['available'] ) ) : ?>
+				<p>فایل APK داخل همین افزونه است و از دامنه خود سایت شما دانلود می‌شود؛ لینک گیت‌هاب لازم نیست.</p>
+
+				<div class="sb-url-row">
+					<input type="text" readonly value="<?php echo esc_attr( $apk['url'] ); ?>" class="sb-input sb-url" id="sb-apk-url" dir="ltr" />
+					<button type="button" class="button" data-copy="#sb-apk-url">کپی</button>
+					<a class="button button-primary" href="<?php echo esc_url( $apk['url'] ); ?>">دانلود APK</a>
+				</div>
+
+				<p class="sb-muted">
+					نسخه <?php echo esc_html( $apk['version'] ); ?> —
+					<?php echo esc_html( size_format( (int) $apk['size'], 1 ) ); ?>
+					<?php if ( ! empty( $apk['sha256'] ) ) : ?>
+						<br /><span class="sb-hint" dir="ltr">SHA-256: <?php echo esc_html( $apk['sha256'] ); ?></span>
+					<?php endif; ?>
+				</p>
+
+				<details class="sb-details">
+					<summary>نصب نشد یا روی «در حال نصب» ماند؟</summary>
+					<ol class="sb-list sb-list--num">
+						<li>اول اندازه فایل را در فایل‌منیجر ببینید؛ باید <?php echo esc_html( size_format( (int) $apk['size'], 1 ) ); ?> باشد. کمتر بود، دوباره دانلود کنید.</li>
+						<li>اجازه «نصب برنامه‌های ناشناس» را به همان برنامه‌ای بدهید که APK را باز می‌کند (فایل‌منیجر یا مرورگر).</li>
+						<li>اگر گوشی شیائومی است: تنظیمات → تنظیمات اضافه → Developer options → «بهینه‌سازی MIUI» را خاموش و گوشی را ری‌استارت کنید.</li>
+						<li>اگر صفحه نصب روی اسکن Play Protect ماند، یک بار حالت هواپیما را روشن کنید و نصب را بزنید.</li>
+						<li>نسخه قبلی سایت‌بان را حذف کنید و دوباره نصب کنید.</li>
+					</ol>
+				</details>
+			<?php else : ?>
+				<p>در این بسته فایل APK نیست. نسخه کامل افزونه را از صفحه انتشار دانلود کنید تا اپ همراه آن بیاید.</p>
+			<?php endif; ?>
+		</div>
+
+		<div class="sb-card">
+			<h2>یا اپ را در مرورگر باز کنید</h2>
 			<p>این آدرس را در مرورگر گوشی باز کنید و از منوی مرورگر «افزودن به صفحه اصلی» را بزنید تا اپ روی گوشی نصب شود.</p>
 
 			<div class="sb-url-row">

@@ -24,7 +24,8 @@ https://github.com/hadinet1400/saiteban/releases/latest/download/saiteban.zip
 
 | راه | آدرس | چطور |
 |---|---|---|
-| **APK اندروید** | **https://hadinet1400.github.io/saiteban/apk/saiteban.apk** | دانلود و نصب مستقیم روی گوشی، بدون مرورگر |
+| **APK اندروید** | از پیشخوان: **سایت‌بان → اتصال اپ → دانلود APK** | فایل داخل خود افزونه است و از دامنه سایت شما دانلود می‌شود |
+| APK — لینک عمومی | https://hadinet1400.github.io/saiteban/apk/saiteban.apk | اگر افزونه را نصب نکرده‌اید |
 | APK — لینک دوم | https://cdn.jsdelivr.net/gh/hadinet1400/saiteban@main/download/apk/saiteban.apk | اگر لینک اول ناقص دانلود شد |
 | APK — Release | https://github.com/hadinet1400/saiteban/releases/latest/download/saiteban.apk | لینک سوم |
 | اپ مستقل (PWA) | https://hadinet1400.github.io/saiteban/ | افزودن به صفحه اصلی |
