@@ -273,16 +273,10 @@
 		var app = document.getElementById('app');
 		var boot = document.getElementById('boot');
 		var sites = Store.sites();
-		var selfHosted = /\/saiteban\/?$/i.test(location.pathname) || /\bsaiteban\b/i.test(location.pathname);
-		var prefill = selfHosted ? location.origin : '';
 		var hashRoute = parseHash();
 		var presetCode = hashRoute.query.get('c') || '';
-
-		var siteParam = hashRoute.query.get('site');
-
-		if (siteParam) {
-			prefill = siteParam;
-		}
+		var siteParam = hashRoute.query.get('site') || '';
+		var prefill = siteParam;
 
 		if (boot) {
 			boot.hidden = true;
@@ -451,6 +445,16 @@
 
 		renderInstallCard(app.querySelector('#install-slot'));
 
+		// اگر اپ از روی خود سایت وردپرس سرو می‌شود، آدرس را از قبل پر کن.
+		// (روی هاست ثابت مثل GitHub Pages این کار انجام نمی‌شود.)
+		if (!prefill) {
+			detectSelfHosted().then(function (detected) {
+				if (detected && siteInput && !siteInput.value.trim()) {
+					siteInput.value = detected;
+				}
+			});
+		}
+
 		if (presetCode && prefill) {
 			setTimeout(submit, 400);
 		}
@@ -458,12 +462,45 @@
 
 	/* ---------- کارت نصب ---------- */
 
+	/**
+	 * آیا همین دامنه یک سایت وردپرس با سایت‌بان است؟
+	 * @returns {Promise<string>} آدرس یا رشته خالی.
+	 */
+	async function detectSelfHosted() {
+		var path = String(location.pathname || '');
+
+		// فقط در مسیر /saiteban/ معنی دارد.
+		if (!/\/saiteban\/?$/i.test(path)) {
+			return '';
+		}
+
+		try {
+			var response = await fetch('/wp-json/saiteban/v1/ping', {
+				headers: { Accept: 'application/json' },
+				credentials: 'omit',
+				cache: 'no-store'
+			});
+
+			if (!response.ok) {
+				return '';
+			}
+
+			var data = await response.json();
+
+			return data && data.plugin === 'saiteban' ? location.origin : '';
+		} catch (error) {
+			return '';
+		}
+	}
+
 	function renderInstallCard(slot) {
 		if (!slot) {
 			return;
 		}
 
-		var standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+		var standalone = window.matchMedia('(display-mode: standalone)').matches
+			|| navigator.standalone === true
+			|| /SitebanApp/i.test(navigator.userAgent);
 
 		if (standalone) {
 			slot.innerHTML = '';
@@ -1226,10 +1263,35 @@
 	App.showConnect = renderConnect;
 	App.lockSetup = renderLockSetup;
 
+	/**
+	 * ثبت سرویس‌ورکر برای نصب کامل PWA.
+	 * داخل اپ اندروید لازم نیست.
+	 */
+	function registerWorker() {
+		if (!('serviceWorker' in navigator) || /SitebanApp/i.test(navigator.userAgent)) {
+			return;
+		}
+
+		var url = 'sw.js';
+
+		// روی مسیرهای تودرتو، مسیر نسبی را دقیق نگه می‌داریم.
+		try {
+			url = new URL('sw.js', location.href.replace(/#.*$/, '')).toString();
+		} catch (error) {
+			url = 'sw.js';
+		}
+
+		navigator.serviceWorker.register(url, { scope: './' }).catch(function () {
+			/* بدون سرویس‌ورکر هم اپ کار می‌کند */
+		});
+	}
+
 	function boot() {
 		API.onUnauthorized = function () {
 			handleLost();
 		};
+
+		registerWorker();
 
 		Store.load();
 

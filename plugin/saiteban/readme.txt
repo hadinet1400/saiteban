@@ -4,7 +4,7 @@ Tags: mobile app, pwa, woocommerce, admin, remote management
 Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 8.0
-Stable tag: 1.2.0
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -67,6 +67,12 @@ License URI: https://www.gnu.org/licenses/gpl-2.0.html
 نه. تا وقتی توکن محصول تنظیم نشده، همه امکانات آزاد است. بعد از تنظیم توکن هم «حالت نمایشی» در تنظیمات، لایسنس را برای تست و بررسی نادیده می‌گیرد.
 
 == Changelog ==
+
+= 1.3.0 =
+* اپلیکیشن اندروید (APK) با فایل‌های اپ داخل خودش؛ بدون نیاز به مرورگر.
+* اتصال به هر سایت سایت‌بان با آدرس سایت و کد یک‌بارمصرف.
+* رفع اشکال پیش‌پر شدن اشتباه آدرس سایت در نسخه وب نصب‌شده.
+* ثبت سرویس‌ورکر برای نصب کامل PWA.
 
 = 1.2.0 =
 * اپ مستقل: ورود با آدرس سایت + کد اتصال، قابل نصب از هر دامنه (GitHub Pages یا سایت خودتان).

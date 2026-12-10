@@ -1,0 +1,79 @@
+import java.util.Properties
+
+plugins {
+	id 'com.android.application'
+}
+
+// فایل‌های اپ (HTML/CSS/JS) که داخل APK بسته‌بندی می‌شوند.
+def webSource = file('../../plugin/saiteban/app')
+
+// امضای ثابت تا نسخه‌های بعدی بتوانند روی نسخه نصب‌شده به‌روزرسانی شوند.
+def keystoreFile = rootProject.file('keystore/saiteban.p12')
+def hasKeystore = keystoreFile.exists()
+def storePassword = System.getenv('SB_KEYSTORE_PASS') ?: 'siteban2024'
+
+android {
+	namespace 'ir.siteban.app'
+	compileSdk 34
+
+	defaultConfig {
+		applicationId 'ir.siteban.app'
+		minSdk 23
+		targetSdk 34
+		versionCode 10300
+		versionName '1.3.0'
+	}
+
+	signingConfigs {
+		release {
+			if (hasKeystore) {
+				storeFile keystoreFile
+				storeType 'PKCS12'
+				storePassword storePassword
+				keyAlias 'siteban'
+				keyPassword storePassword
+			}
+		}
+	}
+
+	buildTypes {
+		release {
+			minifyEnabled false
+			shrinkResources false
+			if (hasKeystore) {
+				signingConfig signingConfigs.release
+			}
+		}
+
+		debug {
+			applicationIdSuffix '.debug'
+			versionNameSuffix '-debug'
+		}
+	}
+
+	compileOptions {
+		sourceCompatibility JavaVersion.VERSION_17
+		targetCompatibility JavaVersion.VERSION_17
+	}
+
+	lint {
+		abortOnError false
+		checkReleaseBuilds false
+	}
+}
+
+// کپی فایل‌های وب به assets/www پیش از هر بیلد.
+tasks.register('copyWebAssets', Copy) {
+	from(webSource) {
+		exclude '.DS_Store'
+		exclude '*.map'
+	}
+	into layout.projectDirectory.dir('src/main/assets/www')
+}
+
+tasks.named('preBuild').configure {
+	dependsOn 'copyWebAssets'
+}
+
+dependencies {
+}
