@@ -16,6 +16,7 @@ class SB_Admin {
 
 	const SLUG        = 'saiteban';
 	const SLUG_SETTINGS = 'saiteban-settings';
+	const SLUG_HEALTH   = 'saiteban-health';
 
 	/**
 	 * هوک‌ها.
@@ -26,6 +27,7 @@ class SB_Admin {
 		add_action( 'admin_post_saiteban_action', array( __CLASS__, 'handle_action' ) );
 		add_action( 'admin_post_saiteban_apk', array( __CLASS__, 'download_apk' ) );
 		add_action( 'admin_notices', array( __CLASS__, 'notices' ) );
+		add_action( 'admin_init', array( __CLASS__, 'maybe_repair_routes' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( SAITEBAN_FILE ), array( __CLASS__, 'action_links' ) );
 	}
 
@@ -71,6 +73,15 @@ class SB_Admin {
 			self::SLUG_SETTINGS,
 			array( __CLASS__, 'render_settings' )
 		);
+
+		add_submenu_page(
+			self::SLUG,
+			'بررسی و سلامت',
+			'بررسی و سلامت',
+			'manage_options',
+			self::SLUG_HEALTH,
+			array( __CLASS__, 'render_health' )
+		);
 	}
 
 	/**
@@ -89,6 +100,39 @@ class SB_Admin {
 	}
 
 	/**
+	 * اگر مسیرهای افزونه از جدول بازنویسی افتاده باشند، روزی یک بار ترمیم می‌کند.
+	 */
+	public static function maybe_repair_routes() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+
+		if ( get_transient( 'sb_routes_checked' ) ) {
+			return;
+		}
+
+		set_transient( 'sb_routes_checked', 1, DAY_IN_SECONDS );
+
+		if ( ! get_option( 'permalink_structure' ) ) {
+			return;
+		}
+
+		$rules = get_option( 'rewrite_rules' );
+
+		if ( ! is_array( $rules ) || empty( $rules ) ) {
+			return;
+		}
+
+		foreach ( array_keys( $rules ) as $rule ) {
+			if ( false !== strpos( (string) $rule, 'saiteban' ) ) {
+				return;
+			}
+		}
+
+		SB_Install::refresh_rewrite_rules();
+	}
+
+	/**
 	 * پیام‌های سیستمی.
 	 */
 	public static function notices() {
@@ -99,6 +143,18 @@ class SB_Admin {
 
 		if ( ! SB_App::pretty_permalinks() ) {
 			echo '<div class="notice notice-warning"><p>برای کارکرد صحیح اپ، ساختار پیوندهای یکتا را در «تنظیمات → پیوندهای یکتا» به «نام نوشته» تغییر دهید.</p></div>';
+		}
+
+		$last_error = current_user_can( 'manage_options' ) ? SB_Safe::last_error() : null;
+
+		if ( $last_error ) {
+			printf(
+				'<div class="notice notice-error"><p><strong>سایت‌بان:</strong> آخرین خطای ثبت‌شده: %s (%s خط %d). <a href="%s">بررسی و سلامت</a></p></div>',
+				esc_html( $last_error['message'] ),
+				esc_html( $last_error['file'] ),
+				(int) $last_error['line'],
+				esc_url( admin_url( 'admin.php?page=' . self::SLUG_HEALTH ) )
+			);
 		}
 
 		$flash = get_transient( 'sb_admin_flash_' . get_current_user_id() );
@@ -135,6 +191,100 @@ class SB_Admin {
 		}
 
 		include SAITEBAN_DIR . 'admin/views/connect.php';
+	}
+
+	/**
+	 * صفحه بررسی و سلامت.
+	 */
+	public static function render_health() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( 'دسترسی ندارید.' );
+		}
+
+		$checks = self::health_checks();
+		$error  = SB_Safe::last_error();
+		$safe   = SB_Safe::is_safe_mode();
+
+		include SAITEBAN_DIR . 'admin/views/health.php';
+	}
+
+	/**
+	 * بررسی‌های وضعیت افزونه.
+	 *
+	 * @return array
+	 */
+	public static function health_checks() {
+		$rules     = get_option( 'rewrite_rules' );
+		$rules     = is_array( $rules ) ? $rules : array();
+		$has_app   = false;
+		$has_api   = false;
+
+		foreach ( array_keys( $rules ) as $rule ) {
+			if ( false !== strpos( (string) $rule, 'saiteban/api' ) ) {
+				$has_api = true;
+			} elseif ( false !== strpos( (string) $rule, 'saiteban' ) ) {
+				$has_app = true;
+			}
+		}
+
+		$apk = SB_App::apk_info();
+
+		$checks = array();
+
+		$checks[] = array(
+			'label'  => 'نسخه PHP',
+			'ok'     => version_compare( PHP_VERSION, '8.0', '>=' ),
+			'value'  => PHP_VERSION,
+			'hint'   => 'افزونه به PHP 8.0 یا بالاتر نیاز دارد.',
+		);
+
+		$checks[] = array(
+			'label'  => 'پیوندهای یکتا',
+			'ok'     => (bool) get_option( 'permalink_structure' ),
+			'value'  => get_option( 'permalink_structure' ) ? 'فعال' : 'غیرفعال (ساده)',
+			'hint'   => 'با پیوند ساده هم کار می‌کند، ولی نصب PWA و آدرس کوتاه اپ فقط با پیوند یکتا فعال است.',
+		);
+
+		$checks[] = array(
+			'label'  => 'مسیر اپ در جدول بازنویسی',
+			'ok'     => $has_app,
+			'value'  => $has_app ? 'ثبت شده' : 'ثبت نشده',
+			'hint'   => 'اگر ثبت نشده، دکمه «بازسازی مسیرها» را بزنید.',
+		);
+
+		$checks[] = array(
+			'label'  => 'مسیر درگاه API',
+			'ok'     => $has_api,
+			'value'  => $has_api ? 'ثبت شده' : 'ثبت نشده',
+			'hint'   => 'درگاه ?saiteban_api=1 بدون /wp-json کار می‌کند.',
+		);
+
+		$checks[] = array(
+			'label'  => 'فایل APK',
+			'ok'     => ! empty( $apk['available'] ),
+			'value'  => ! empty( $apk['available'] )
+				? 'نسخه ' . $apk['version'] . ' — ' . size_format( (int) $apk['size'], 1 )
+				: 'در این بسته نیست',
+			'hint'   => 'اپ از دامنه همین سایت دانلود می‌شود.',
+		);
+
+		$checks[] = array(
+			'label'  => 'آدرس REST وردپرس',
+			'ok'     => (bool) get_option( 'permalink_structure' ),
+			'value'  => rest_url( SAITEBAN_REST_NS . '/ping' ),
+			'hint'   => 'اگر این آدرس ۴۰۴ داد، افزونه امنیتی یا فایروال آن را بسته است؛ اپ از درگاه جایگزین استفاده می‌کند.',
+		);
+
+		$checks[] = array(
+			'label'  => 'آخرین بازسازی مسیرها',
+			'ok'     => (bool) get_option( 'saiteban_routes_at', 0 ),
+			'value'  => get_option( 'saiteban_routes_at', 0 )
+				? wp_date( 'Y/m/d H:i', (int) get_option( 'saiteban_routes_at', 0 ) )
+				: 'هنوز انجام نشده',
+			'hint'   => '',
+		);
+
+		return $checks;
 	}
 
 	/**
@@ -226,6 +376,25 @@ class SB_Admin {
 
 				self::flash( 'حالت لایسنس ذخیره شد.' );
 				$redirect = admin_url( 'admin.php?page=' . self::SLUG_SETTINGS );
+				break;
+
+			case 'rebuild_routes':
+				SB_Install::refresh_rewrite_rules();
+				self::flash( 'مسیرهای افزونه بازسازی شد.' );
+				$redirect = admin_url( 'admin.php?page=' . self::SLUG_HEALTH );
+				break;
+
+			case 'clear_error':
+				SB_Safe::clear_error();
+				self::flash( 'خطای ثبت‌شده پاک شد.' );
+				$redirect = admin_url( 'admin.php?page=' . self::SLUG_HEALTH );
+				break;
+
+			case 'toggle_safe':
+				$enable = isset( $_POST['enable'] ) ? (bool) absint( $_POST['enable'] ) : ! SB_Safe::is_safe_mode();
+				SB_Safe::set_safe_mode( $enable );
+				self::flash( $enable ? 'حالت ایمن روشن شد؛ اپ فعلاً خاموش است.' : 'حالت ایمن خاموش شد؛ اپ دوباره فعال است.' );
+				$redirect = admin_url( 'admin.php?page=' . self::SLUG_HEALTH );
 				break;
 
 			case 'activate_license':

@@ -29,9 +29,15 @@ class SB_Install {
 		}
 
 		update_option( 'saiteban_db_version', self::DB_VERSION, false );
-		SB_App::add_rewrite_rules();
-		SB_Connect::rewrite_rules();
-		flush_rewrite_rules();
+		update_option( 'saiteban_version', SAITEBAN_VERSION, false );
+
+		// فعال‌سازی بعد از init اجرا می‌شود، پس بازسازی مسیرها اینجا امن است.
+		if ( isset( $GLOBALS['wp_rewrite'] ) && is_object( $GLOBALS['wp_rewrite'] ) ) {
+			SB_App::add_rewrite_rules();
+			SB_Connect::rewrite_rules();
+			flush_rewrite_rules();
+			update_option( 'saiteban_routes_at', time(), false );
+		}
 	}
 
 	/**
@@ -42,7 +48,12 @@ class SB_Install {
 		if ( $timestamp ) {
 			wp_unschedule_event( $timestamp, self::CRON_HOOK );
 		}
-		flush_rewrite_rules();
+
+		delete_transient( 'sb_apk_info' );
+
+		if ( isset( $GLOBALS['wp_rewrite'] ) && is_object( $GLOBALS['wp_rewrite'] ) ) {
+			flush_rewrite_rules();
+		}
 	}
 
 	/**
@@ -127,25 +138,64 @@ class SB_Install {
 	 */
 	public static function maybe_upgrade() {
 		$installed = get_option( 'saiteban_db_version', '' );
+		$changed   = false;
+
 		if ( self::DB_VERSION !== $installed ) {
 			self::create_tables();
 			SB_Settings::install_defaults();
 			update_option( 'saiteban_db_version', self::DB_VERSION, false );
-			SB_App::add_rewrite_rules();
-			flush_rewrite_rules( false );
+			$changed = true;
 		}
 
-		// مسیرهای تازه در هر به‌روزرسانی افزونه یک بار بازسازی می‌شوند.
+		// نسخه را همین‌جا ثبت می‌کنیم تا اگر کار سنگین‌تری شکست خورد،
+		// این مرحله در هر صفحه تکرار نشود.
 		if ( SAITEBAN_VERSION !== get_option( 'saiteban_version', '' ) ) {
-			SB_App::add_rewrite_rules();
-			SB_Connect::rewrite_rules();
-			flush_rewrite_rules( false );
 			update_option( 'saiteban_version', SAITEBAN_VERSION, false );
+			$changed = true;
+		}
+
+		if ( $changed ) {
+			self::queue_rewrite_refresh();
 		}
 
 		if ( ! wp_next_scheduled( self::CRON_HOOK ) ) {
 			wp_schedule_event( time() + 300, 'daily', self::CRON_HOOK );
 		}
+	}
+
+	/**
+	 * بازسازی مسیرها را به هوک init موکول می‌کند.
+	 *
+	 * این تابع از plugins_loaded صدا زده می‌شود و در آن لحظه وردپرس هنوز
+	 * $wp_rewrite را نساخته است. صدا زدن add_rewrite_rule یا
+	 * flush_rewrite_rules آنجا خطای کشنده می‌دهد و کل سایت را می‌خواباند.
+	 *
+	 * @param bool $force اجبار به اجرا حتی اگر قبلاً اجرا شده باشد.
+	 */
+	public static function queue_rewrite_refresh( $force = false ) {
+		if ( ! $force && did_action( 'init' ) ) {
+			self::refresh_rewrite_rules();
+			return;
+		}
+
+		add_action( 'init', array( __CLASS__, 'refresh_rewrite_rules' ), 99 );
+	}
+
+	/**
+	 * ثبت دوباره مسیرهای افزونه و ذخیره آن‌ها.
+	 *
+	 * فقط بعد از init امن است.
+	 */
+	public static function refresh_rewrite_rules() {
+		if ( ! isset( $GLOBALS['wp_rewrite'] ) || ! is_object( $GLOBALS['wp_rewrite'] ) ) {
+			return;
+		}
+
+		SB_App::add_rewrite_rules();
+		SB_Connect::rewrite_rules();
+		flush_rewrite_rules( false );
+
+		update_option( 'saiteban_routes_at', time(), false );
 	}
 
 	/**

@@ -27,6 +27,11 @@ class SB_App {
 	 * افزودن قواعد بازنویسی.
 	 */
 	public static function add_rewrite_rules() {
+		// پیش از init، وردپرس $wp_rewrite را نساخته و این فراخوانی کشنده است.
+		if ( ! isset( $GLOBALS['wp_rewrite'] ) || ! is_object( $GLOBALS['wp_rewrite'] ) ) {
+			return;
+		}
+
 		add_rewrite_rule( '^' . SAITEBAN_APP_SLUG . '/?$', 'index.php?saiteban_app=1', 'top' );
 		add_rewrite_rule( '^' . SAITEBAN_APP_SLUG . '/(.+)$', 'index.php?saiteban_app=1&saiteban_path=$matches[1]', 'top' );
 	}
@@ -115,6 +120,10 @@ class SB_App {
 			return;
 		}
 
+		if ( SB_Safe::is_safe_mode() ) {
+			return;
+		}
+
 		$path = (string) get_query_var( 'saiteban_path' );
 		$path = wp_unslash( $path );
 		$path = rawurldecode( $path );
@@ -164,6 +173,16 @@ class SB_App {
 			exit;
 		}
 
+		// افزونه‌های کش صفحه نباید خروجی اپ را ذخیره کنند.
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
+		}
+		if ( ! defined( 'DONOTCACHEOBJECT' ) ) {
+			define( 'DONOTCACHEOBJECT', true );
+		}
+
+		nocache_headers();
+
 		status_header( 200 );
 		header( 'Content-Type: ' . $mime . '; charset=utf-8' );
 		header( 'X-Content-Type-Options: nosniff' );
@@ -181,9 +200,24 @@ class SB_App {
 			header( 'Cache-Control: public, max-age=86400' );
 		}
 
+		header( 'X-Robots-Tag: noindex, nofollow' );
 		header( 'Content-Length: ' . filesize( $file ) );
+
+		if ( self::is_head_request() ) {
+			exit;
+		}
+
 		readfile( $file );
 		exit;
+	}
+
+	/**
+	 * آیا درخواست HEAD است.
+	 *
+	 * @return bool
+	 */
+	private static function is_head_request() {
+		return isset( $_SERVER['REQUEST_METHOD'] ) && 'HEAD' === strtoupper( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) );
 	}
 
 	/**
@@ -232,7 +266,13 @@ class SB_App {
 			header( 'Cache-Control: no-cache, must-revalidate, max-age=0' );
 		}
 
+		header( 'X-Robots-Tag: noindex, nofollow' );
 		header( 'Content-Length: ' . filesize( $file ) );
+
+		if ( self::is_head_request() ) {
+			exit;
+		}
+
 		readfile( $file );
 		exit;
 	}
@@ -291,11 +331,22 @@ class SB_App {
 			'available' => false,
 		);
 
-		if ( file_exists( $file ) ) {
+		if ( file_exists( $file ) && is_readable( $file ) ) {
 			$meta['available'] = true;
 			$meta['size']      = (int) filesize( $file );
-			$meta['sha256']    = (string) hash_file( 'sha256', $file );
 			$meta['url']       = self::apk_url();
+
+			// هش فقط وقتی فایل عوض شود محاسبه می‌شود؛ در هر بار بازکردن پیشخوان
+			// دوباره روی ۲۳۵ کیلوبایت حساب نمی‌کنیم.
+			$stamp = (int) filemtime( $file );
+			$cache = get_transient( 'sb_apk_info' );
+
+			if ( is_array( $cache ) && isset( $cache['stamp'] ) && (int) $cache['stamp'] === $stamp && ! empty( $cache['sha256'] ) ) {
+				$meta['sha256'] = (string) $cache['sha256'];
+			} elseif ( function_exists( 'hash_file' ) ) {
+				$meta['sha256'] = (string) hash_file( 'sha256', $file );
+				set_transient( 'sb_apk_info', array( 'stamp' => $stamp, 'sha256' => $meta['sha256'] ), DAY_IN_SECONDS );
+			}
 		}
 
 		$json = SAITEBAN_DIR . 'apk/version.json';

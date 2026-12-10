@@ -17,8 +17,8 @@ android {
 		applicationId 'ir.siteban.app'
 		minSdk 23
 		targetSdk 34
-		versionCode 10701
-		versionName '1.7.1'
+		versionCode 10800
+		versionName '1.8.0'
 	}
 
 	// امضا در workflow با apksigner انجام می‌شود تا هر سه طرح

@@ -3,7 +3,7 @@
  * Plugin Name: سایت‌بان | Siteban
  * Plugin URI:  https://zhaket.com/
  * Description: مدیریت سایت وردپرس از گوشی؛ اپلیکیشن اندروید (APK) و وب نصب‌شدنی با آدرس سایت، کد اتصال و قفل پین/الگو/بیومتریک. بدون سرور واسط.
- * Version:     1.7.1
+ * Version:     1.8.0
  * Requires at least: 6.0
  * Requires PHP: 8.0
  * Author:      Siteban
@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'SAITEBAN_VERSION', '1.7.1' );
+define( 'SAITEBAN_VERSION', '1.8.0' );
 define( 'SAITEBAN_FILE', __FILE__ );
 define( 'SAITEBAN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SAITEBAN_URL', plugin_dir_url( __FILE__ ) );
@@ -35,6 +35,7 @@ if ( ! defined( 'SAITEBAN_PRODUCT_TOKEN' ) ) {
 	define( 'SAITEBAN_PRODUCT_TOKEN', '' );
 }
 
+require_once SAITEBAN_DIR . 'includes/class-sb-safe.php';
 require_once SAITEBAN_DIR . 'includes/class-sb-install.php';
 require_once SAITEBAN_DIR . 'includes/class-sb-settings.php';
 require_once SAITEBAN_DIR . 'includes/class-sb-crypto.php';
@@ -63,16 +64,32 @@ require_once SAITEBAN_DIR . 'admin/class-sb-admin.php';
  * راه‌اندازی افزونه.
  */
 function saiteban_boot() {
-	SB_Install::maybe_upgrade();
-	SB_Cors::init();
-	SB_Auth::init();
-	SB_App::init();
-	SB_Connect::init();
-	SB_Security::init();
-	SB_Notifier::init();
-	SB_Admin::init();
+	SB_Safe::init();
 
-	add_action( 'rest_api_init', array( 'SB_REST', 'register_routes' ) );
+	// هر بخش جداگانه اجرا می‌شود؛ خطای یک بخش نباید کل سایت را بخواباند.
+	$parts = array(
+		'install'  => array( 'SB_Install', 'maybe_upgrade' ),
+		'cors'     => array( 'SB_Cors', 'init' ),
+		'auth'     => array( 'SB_Auth', 'init' ),
+		'security' => array( 'SB_Security', 'init' ),
+		'notifier' => array( 'SB_Notifier', 'init' ),
+		'admin'    => array( 'SB_Admin', 'init' ),
+	);
+
+	// در «حالت ایمن» بخش‌های عمومی اپ خاموش می‌شوند تا سایت بالا بماند.
+	if ( ! SB_Safe::is_safe_mode() ) {
+		$parts['app']     = array( 'SB_App', 'init' );
+		$parts['connect'] = array( 'SB_Connect', 'init' );
+	}
+
+	foreach ( $parts as $label => $callback ) {
+		SB_Safe::guard( $label, $callback );
+	}
+
+	SB_Safe::guard( 'rest', static function () {
+		add_action( 'rest_api_init', array( 'SB_REST', 'register_routes' ) );
+	} );
+
 	add_action( 'init', 'saiteban_load_textdomain' );
 }
 add_action( 'plugins_loaded', 'saiteban_boot', 5 );

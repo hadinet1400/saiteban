@@ -45,6 +45,10 @@ class SB_Connect {
 	 * قواعد بازنویسی.
 	 */
 	public static function rewrite_rules() {
+		if ( ! isset( $GLOBALS['wp_rewrite'] ) || ! is_object( $GLOBALS['wp_rewrite'] ) ) {
+			return;
+		}
+
 		add_rewrite_rule( '^' . SAITEBAN_APP_SLUG . '/api/?$', 'index.php?saiteban_api=1', 'top' );
 	}
 
@@ -65,6 +69,10 @@ class SB_Connect {
 	 * اگر درخواست مربوط به درگاه است، پاسخ می‌دهد.
 	 */
 	public static function maybe_serve_api() {
+		if ( SB_Safe::is_safe_mode() ) {
+			return;
+		}
+
 		if ( get_query_var( 'saiteban_api' ) || isset( $_GET['saiteban_api'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			self::serve_api();
 		}
@@ -74,6 +82,13 @@ class SB_Connect {
 	 * اجرای همان مسیر REST از مسیر سادهٔ سایت.
 	 */
 	public static function serve_api() {
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
+		}
+		if ( ! defined( 'DONOTCACHEOBJECT' ) ) {
+			define( 'DONOTCACHEOBJECT', true );
+		}
+
 		nocache_headers();
 
 		$request = self::build_request();
@@ -92,14 +107,33 @@ class SB_Connect {
 			exit;
 		}
 
-		$server   = rest_get_server();
-		$response = $server->dispatch( $request );
+		try {
+			$server   = rest_get_server();
+			$response = $server->dispatch( $request );
+			$payload  = $server->response_to_data( $response, false );
+			$status   = $response->get_status();
+		} catch ( Throwable $error ) {
+			SB_Safe::record( 'gateway', $error );
 
-		status_header( $response->get_status() );
+			status_header( 500 );
+			header( 'Content-Type: application/json; charset=utf-8' );
+			echo wp_json_encode(
+				array(
+					'code'    => 'sb_internal',
+					'message' => 'خطای داخلی سایت. در پیشخوان: سایت‌بان → بررسی و سلامت.',
+					'data'    => array( 'status' => 500 ),
+				),
+				JSON_UNESCAPED_UNICODE
+			);
+			exit;
+		}
+
+		status_header( $status );
 		header( 'Content-Type: application/json; charset=utf-8' );
 		header( 'X-Content-Type-Options: nosniff' );
+		header( 'X-Robots-Tag: noindex, nofollow' );
 
-		echo wp_json_encode( $server->response_to_data( $response, false ), JSON_UNESCAPED_UNICODE );
+		echo wp_json_encode( $payload, JSON_UNESCAPED_UNICODE );
 		exit;
 	}
 
@@ -228,6 +262,10 @@ class SB_Connect {
 	 */
 	public static function maybe_login() {
 		if ( empty( $_GET['saiteban_login'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			return;
+		}
+
+		if ( SB_Safe::is_safe_mode() ) {
 			return;
 		}
 
