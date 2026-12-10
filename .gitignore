@@ -15,3 +15,6 @@ android/app/src/main/assets/www/
 *.aab
 
 !download/apk/*.apk
+
+# پیوست‌های کاربر (نباید در مخزن بروند)
+uploads/

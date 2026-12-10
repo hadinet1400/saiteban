@@ -7,6 +7,7 @@
  * @var array  $devices
  * @var string $app_url
  * @var string $pair_url
+ * @var string $connect_url
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -14,6 +15,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 $has_code  = is_array( $last_code ) && ! empty( $last_code['code'] ) && (int) $last_code['expires'] > time();
+$connect_url       = $has_code ? SB_App::connect_url( $last_code['code'] ) : '';
+$standalone_pair_url = $has_code ? SB_App::standalone_connect_url( $last_code['code'] ) : '';
 $remaining = $has_code ? (int) $last_code['expires'] - time() : 0;
 $mins      = (int) floor( $remaining / 60 );
 $secs      = $remaining % 60;
@@ -50,14 +53,29 @@ $scope_labels = array(
 		</div>
 
 		<div class="sb-card">
-			<h2>۲. اتصال با کد یک‌بارمصرف</h2>
+			<h2>۲. اتصال برنامه به پیشخوان</h2>
 
 			<?php if ( $has_code ) : ?>
-				<p class="sb-label">کد اتصال</p>
+				<p class="sb-label">آدرس اتصال</p>
+				<div class="sb-url-row">
+					<input type="text" readonly value="<?php echo esc_attr( $connect_url ); ?>" class="sb-input sb-url" id="sb-connect-url" dir="ltr" />
+					<button type="button" class="button button-primary" data-copy="#sb-connect-url">کپی آدرس اتصال</button>
+				</div>
+				<p class="sb-hint">این آدرس را در برنامه، داخل کادر «آدرس سایت» بچسبانید. آدرس سایت و کد اتصال هر دو با هم منتقل می‌شوند؛ لازم نیست چیزی تایپ کنید. اگر با دوربین گوشی باز شود، اپ مستقیم وصل می‌شود.</p>
+
+				<?php if ( $standalone_pair_url ) : ?>
+					<p class="sb-label" style="margin-top:14px">آدرس اتصال برای اپ نصب‌شده روی گوشی</p>
+					<div class="sb-url-row">
+						<input type="text" readonly value="<?php echo esc_attr( $standalone_pair_url ); ?>" class="sb-input sb-url" id="sb-connect-standalone" dir="ltr" />
+						<button type="button" class="button" data-copy="#sb-connect-standalone">کپی</button>
+					</div>
+				<?php endif; ?>
+
+				<p class="sb-label" style="margin-top:16px">کد اتصال</p>
 				<div class="sb-code" id="sb-code"><?php echo esc_html( $last_code['code'] ); ?></div>
 				<p class="sb-muted">دسترسی: <?php echo esc_html( $scope_labels[ $last_code['scope'] ] ?? $last_code['scope'] ); ?></p>
 				<p class="sb-muted">اعتبار: <span id="sb-countdown" data-until="<?php echo esc_attr( $remaining ); ?>"><?php echo esc_html( $remaining_label ); ?></span></p>
-				<p class="sb-muted" style="margin-bottom:12px">کد فقط یک‌بار مصرف می‌شود. یکی از دو راه زیر را انتخاب کنید.</p>
+				<p class="sb-muted" style="margin-bottom:12px">کد فقط یک‌بار مصرف می‌شود. یکی از راه‌های زیر را انتخاب کنید.</p>
 
 				<div class="sb-qr-pair">
 					<div class="sb-qr-box">
@@ -81,7 +99,7 @@ $scope_labels = array(
 					<?php endif; ?>
 				</div>
 			<?php else : ?>
-				<p>یک کد بسازید، در اپ «اتصال به سایت» را بزنید و کد را وارد کنید (یا QR را اسکن کنید). کد فقط یک‌بار قابل استفاده است.</p>
+				<p>روی «ساخت آدرس اتصال» بزنید. یک آدرس ساخته می‌شود که هم آدرس سایت و هم کد اتصال را دارد؛ همان را در برنامه بچسبانید. آدرس فقط یک‌بار قابل استفاده است و تا ۱ ساعت معتبر می‌ماند.</p>
 			<?php endif; ?>
 
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="sb-form">
@@ -98,7 +116,7 @@ $scope_labels = array(
 					</select>
 				</label>
 
-				<button type="submit" class="button button-primary button-hero"><?php echo $has_code ? 'ساخت کد جدید' : 'ساخت کد اتصال'; ?></button>
+				<button type="submit" class="button button-primary button-hero"><?php echo $has_code ? 'ساخت آدرس اتصال جدید' : 'ساخت آدرس اتصال'; ?></button>
 			</form>
 		</div>
 	</div>

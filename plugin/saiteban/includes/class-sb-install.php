@@ -30,6 +30,7 @@ class SB_Install {
 
 		update_option( 'saiteban_db_version', self::DB_VERSION, false );
 		SB_App::add_rewrite_rules();
+		SB_Connect::rewrite_rules();
 		flush_rewrite_rules();
 	}
 
@@ -132,6 +133,14 @@ class SB_Install {
 			update_option( 'saiteban_db_version', self::DB_VERSION, false );
 			SB_App::add_rewrite_rules();
 			flush_rewrite_rules( false );
+		}
+
+		// مسیرهای تازه در هر به‌روزرسانی افزونه یک بار بازسازی می‌شوند.
+		if ( SAITEBAN_VERSION !== get_option( 'saiteban_version', '' ) ) {
+			SB_App::add_rewrite_rules();
+			SB_Connect::rewrite_rules();
+			flush_rewrite_rules( false );
+			update_option( 'saiteban_version', SAITEBAN_VERSION, false );
 		}
 
 		if ( ! wp_next_scheduled( self::CRON_HOOK ) ) {

@@ -177,12 +177,7 @@
 			try {
 				App.session = await API.get('/me');
 			} catch (error) {
-				if (error.status === 401) {
-					handleLost();
-					return;
-				}
-				App.shell('<div class="notice warn">' + UI.esc(error.message) + '</div>' +
-					'<button class="btn btn-primary btn-block" data-action="refresh">تلاش دوباره</button>', { back: false });
+				handleLost(error);
 				return;
 			}
 		}
@@ -207,7 +202,7 @@
 			}
 		} catch (error) {
 			if (error.status === 401) {
-				handleLost();
+				handleLost(error);
 				return;
 			}
 
@@ -221,6 +216,26 @@
 		window.scrollTo(0, 0);
 	}
 
+	/**
+	 * باز کردن یک آدرس بیرونی (مثل پیشخوان وردپرس).
+	 * در اپ اندروید همان WebView خودش باز می‌کند تا کاربر از برنامه بیرون نرود.
+	 * @param {string} url آدرس.
+	 */
+	App.openUrl = function (url) {
+		var target = String(url || '').trim();
+
+		if (!target) {
+			return;
+		}
+
+		if (/SitebanApp\//.test(navigator.userAgent)) {
+			location.href = 'siteban://open?url=' + encodeURIComponent(target);
+			return;
+		}
+
+		location.href = target;
+	};
+
 	App.refresh = async function (silent) {
 		App.session = null;
 
@@ -228,18 +243,83 @@
 			try {
 				App.session = await API.get('/me');
 			} catch (error) {
-				if (error.status === 401) {
-					handleLost();
-					return;
-				}
+				handleLost(error);
+				return;
 			}
 		}
 
 		await render();
 	};
 
-	function handleLost() {
+	// خطاهایی که یعنی کلید این دستگاه دیگر روی سایت معتبر نیست.
+	var HARD_AUTH_CODES = [
+		'sb_device_revoked',
+		'sb_unknown_device',
+		'sb_bad_secret',
+		'sb_missing_token',
+		'sb_bad_token',
+		'sb_user_missing'
+	];
+
+	/**
+	 * آیا خطا یعنی اتصال باید از نو ساخته شود؟
+	 * @param {object} error خطای API.
+	 * @returns {boolean}
+	 */
+	function isHardAuthError(error) {
+		if (!error || error.status !== 401) {
+			return false;
+		}
+
+		// پیام ناشناخته از سایت (مثلاً فایروال یا افزونه امنیتی) دلیل پاک‌کردن اتصال نیست.
+		if (!error.code) {
+			return false;
+		}
+
+		return HARD_AUTH_CODES.indexOf(error.code) !== -1;
+	}
+
+	function handleLost(error) {
 		App.session = null;
+
+		if (!isHardAuthError(error)) {
+			var app = document.getElementById('app');
+			var message = (error && error.message) || 'شروع نشست ممکن نشد.';
+
+			app.hidden = false;
+			app.innerHTML =
+				'<div class="auth-wrap">' +
+				'<div class="auth-logo">🛡</div>' +
+				'<h1 class="auth-title">دسترسی به حساب سایت باز نشد</h1>' +
+				'<p class="auth-sub">' + UI.esc(message) + '</p>' +
+				'<button class="btn btn-primary btn-block" id="lost-retry">تلاش دوباره</button>' +
+				'<button class="btn btn-block btn-ghost" id="lost-other" style="margin-top:8px">اتصال با کد تازه</button>' +
+				'<button class="btn btn-block btn-ghost" id="lost-diag" style="margin-top:8px">🩺 بررسی مشکل اتصال</button>' +
+				'</div>';
+
+			app.querySelector('#lost-retry').addEventListener('click', function () {
+				location.reload();
+			});
+
+			app.querySelector('#lost-other').addEventListener('click', function () {
+				renderConnect('با آدرس اتصال تازه از پیشخوان، دوباره وصل شوید.');
+			});
+
+			app.querySelector('#lost-diag').addEventListener('click', async function () {
+				var steps = await API.diagnose(API.site ? API.site.base : '');
+				UI.sheet({
+					title: 'نتیجه بررسی اتصال',
+					html: '<div class="stack">' + steps.map(function (item) {
+						return '<div class="row-between small" style="align-items:flex-start;gap:10px;padding:8px 0;border-bottom:1px dashed var(--line)">' +
+							'<span style="white-space:nowrap">' + (item.ok ? '✅' : '❌') + ' ' + UI.esc(item.step) + '</span>' +
+							'<span class="tiny muted" style="text-align:left">' + UI.esc(item.detail) + '</span>' +
+							'</div>';
+					}).join('') + '</div>'
+				});
+			});
+
+			return;
+		}
 
 		if (API.site) {
 			Store.removeSite(API.site.id);
@@ -260,6 +340,18 @@
 	async function connectSite(rawBase, code, onProgress) {
 		var base = normalizeUrlInput(rawBase);
 		var cleanCode = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+		// اگر کاربر کل «آدرس اتصال» را چسبانده باشد، همان‌جا آدرس و کد جدا می‌شوند.
+		var link = API.parsePairLink(base);
+
+		if (link && link.code) {
+			if (link.base) {
+				base = link.base;
+			}
+			if (!cleanCode || cleanCode.length !== 8) {
+				cleanCode = link.code;
+			}
+		}
 
 		if (!base) {
 			throw new Error('آدرس سایت را وارد کنید.');
@@ -312,15 +404,15 @@
 
 			'<div class="card">' +
 			'<div class="field">' +
-			'<label>آدرس سایت</label>' +
-			'<input class="input" id="pair-site" inputmode="url" autocomplete="off" dir="ltr" placeholder="https://example.com" value="' + UI.esc(prefill) + '" />' +
-			'<em class="hint">همان آدرسی که با آن وارد پیشخوان وردپرس می‌شوید.</em>' +
+			'<label>آدرس اتصال</label>' +
+			'<input class="input" id="pair-site" inputmode="url" autocomplete="off" dir="ltr" placeholder="https://example.com/saiteban/#/pair?c=ABC12345" value="' + UI.esc(prefill) + '" />' +
+			'<em class="hint">در پیشخوان: سایت‌بان → اتصال اپ → «کپی آدرس اتصال». همین آدرس را اینجا بچسبانید؛ آدرس سایت و کد با هم وارد می‌شوند. اگر فقط آدرس سایت را هم بزنید، کد را جدا وارد کنید.</em>' +
 			'</div>' +
 
 			'<div class="field">' +
-			'<label>کد اتصال</label>' +
+			'<label>کد اتصال (اگر آدرس اتصال ندارید)</label>' +
 			'<input class="input code-input" id="pair-code" inputmode="text" autocomplete="off" maxlength="8" placeholder="ABCD2345" value="' + UI.esc(presetCode) + '" />' +
-			'<em class="hint">در پیشخوان سایت: سایت‌بان → اتصال اپ</em>' +
+			'<em class="hint">اگر آدرس اتصال را چسبانده باشید، این کادر خودش پر می‌شود.</em>' +
 			'</div>' +
 
 			'<button class="btn btn-primary btn-block" id="pair-submit">اتصال به سایت</button>' +
@@ -342,12 +434,13 @@
 				}).join('') + '</div></div>' : '') +
 
 			'<div class="card">' +
-			'<div class="card-title">چطور کد بگیرم؟</div>' +
+			'<div class="card-title">چطور وصل شوم؟</div>' +
 			'<ol class="auth-steps">' +
 			'<li>افزونه «سایت‌بان» را در سایت وردپرس نصب و فعال کنید.</li>' +
 			'<li>در پیشخوان به «سایت‌بان → اتصال اپ» بروید.</li>' +
-			'<li>دکمه «ساخت کد اتصال» را بزنید؛ کد ۸ کاراکتری می‌گیرید.</li>' +
-			'<li>آدرس سایت و کد را همین‌جا وارد کنید یا QR را اسکن کنید.</li>' +
+			'<li>دکمه «ساخت آدرس اتصال» را بزنید.</li>' +
+			'<li>«کپی آدرس اتصال» را بزنید و همان را در کادر بالا بچسبانید.</li>' +
+			'<li>بعد از اتصال، یک رمز چهار تا شش رقمی یا الگو برای خود برنامه می‌گذارید.</li>' +
 			'</ol>' +
 			'<p class="tiny muted" style="margin-top:10px">این اپ رمز عبور شما را ذخیره نمی‌کند؛ فقط یک کلید مخصوص همین گوشی می‌گیرد.</p>' +
 			'</div>' +
@@ -373,6 +466,33 @@
 		codeInput.addEventListener('input', function () {
 			codeInput.value = normalizeCode(codeInput.value);
 		});
+
+		// چسباندن «آدرس اتصال» در کادر آدرس سایت: آدرس و کد با هم پر می‌شوند.
+		function absorbConnectLink() {
+			var value = siteInput.value.trim();
+
+			if (value.length < 12 || !/[?&#]c=/.test(value)) {
+				return;
+			}
+
+			var link = API.parsePairLink(value);
+
+			if (!link || !link.code) {
+				return;
+			}
+
+			if (link.base) {
+				siteInput.value = link.base;
+			}
+
+			codeInput.value = link.code;
+		}
+
+		siteInput.addEventListener('paste', function () {
+			setTimeout(absorbConnectLink, 30);
+		});
+
+		siteInput.addEventListener('blur', absorbConnectLink);
 
 		function busy(state, label) {
 			button.disabled = state;
@@ -488,16 +608,25 @@
 
 		// اگر اپ از روی خود سایت وردپرس سرو می‌شود، آدرس را از قبل پر کن.
 		// (روی هاست ثابت مثل GitHub Pages این کار انجام نمی‌شود.)
+		function autoConnect() {
+			if (presetCode && normalizeUrlInput(siteInput.value)) {
+				submit();
+			}
+		}
+
 		if (!prefill) {
 			detectSelfHosted().then(function (detected) {
 				if (detected && siteInput && !siteInput.value.trim()) {
 					siteInput.value = detected;
+					autoConnect();
 				}
 			});
 		}
 
 		if (presetCode && prefill) {
 			setTimeout(submit, 400);
+		} else if (presetCode) {
+			setTimeout(autoConnect, 1200);
 		}
 	}
 
@@ -944,7 +1073,7 @@
 			App.session = await API.get('/me');
 		} catch (error) {
 			if (error.status === 401) {
-				handleLost();
+				handleLost(error);
 				return;
 			}
 
@@ -1334,8 +1463,8 @@
 	}
 
 	function boot() {
-		API.onUnauthorized = function () {
-			handleLost();
+		API.onUnauthorized = function (error) {
+			handleLost(error);
 		};
 
 		registerWorker();

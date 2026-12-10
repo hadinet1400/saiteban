@@ -53,11 +53,12 @@ class SB_Auth {
 	 * @param string $scope   سطح دسترسی دستگاه.
 	 * @param int    $user_id کاربر مالک دستگاه.
 	 * @param string $label   نام دستگاه.
+	 * @param int    $ttl     عمر کد به ثانیه (صفر = مقدار تنظیمات).
 	 * @return array{code:string,expires:int,expires_at:string}
 	 */
-	public static function create_pairing_code( $scope = 'admin', $user_id = 0, $label = '' ) {
+	public static function create_pairing_code( $scope = 'admin', $user_id = 0, $label = '', $ttl = 0 ) {
 		$scope = self::normalize_scope( $scope );
-		$ttl   = max( 120, (int) SB_Settings::get( 'pairing_ttl', 600 ) );
+		$ttl   = $ttl > 0 ? (int) $ttl : max( 120, (int) SB_Settings::get( 'pairing_ttl', 600 ) );
 		$code  = SB_Crypto::pairing_code( 8 );
 
 		$data = array(

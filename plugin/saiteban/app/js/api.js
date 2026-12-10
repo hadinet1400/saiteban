@@ -113,6 +113,11 @@
 
 		var tail = params.join('&');
 
+		if (API.router === 'gateway') {
+			// درگاه افزونه؛ وقتی /wp-json/ بسته است از مسیر سادهٔ سایت استفاده می‌شود.
+			return base + '/?saiteban_api=1' + (tail ? '&' + tail : '');
+		}
+
 		if (API.router === 'query') {
 			var q = 'rest_route=' + encodeURIComponent(route);
 			return base + '/?' + q + (tail ? '&' + tail : '');
@@ -211,6 +216,10 @@
 		var isMultipart = options.form instanceof FormData;
 		var hasCredentials = API.site && API.site.deviceId && API.site.secret;
 
+		if (API.router === 'gateway') {
+			headers['X-SB-Route'] = route;
+		}
+
 		if (hasCredentials) {
 			var ts = String(Math.floor(Date.now() / 1000));
 			var n = nonce();
@@ -254,7 +263,7 @@
 
 			if (response.status === 401 && hasCredentials && path !== '/pair') {
 				if (typeof API.onUnauthorized === 'function') {
-					API.onUnauthorized(message);
+					API.onUnauthorized(new API.Error(message, 401, (data && data.code) || ''));
 				}
 			}
 
@@ -299,58 +308,86 @@
 			return { ok: false, reason: 'invalid', message: 'آدرس سایت معتبر نیست. نمونه: https://example.com' };
 		}
 
-		var routers = ['pretty', 'query'];
-		var networkError = false;
+		var routers = ['pretty', 'query', 'gateway'];
+		var route = '/' + NS + '/ping';
+		var sawBlocked = false;
+		var blockedDetail = '';
 
 		for (var i = 0; i < list.length; i++) {
 			for (var j = 0; j < routers.length; j++) {
 				var base = list[i];
 				var router = routers[j];
-				var route = '/' + NS + '/ping';
-				var url = router === 'pretty'
-					? base + '/wp-json' + route
-					: base + '/?rest_route=' + encodeURIComponent(route);
+				var url;
+				var headers = { Accept: 'application/json' };
+
+				if (router === 'pretty') {
+					url = base + '/wp-json' + route;
+				} else if (router === 'query') {
+					url = base + '/?rest_route=' + encodeURIComponent(route);
+				} else {
+					url = base + '/?saiteban_api=1';
+					headers['X-SB-Route'] = route;
+				}
+
+				var response;
 
 				try {
-					var response = await fetch(url, {
+					response = await fetch(url, {
 						method: 'GET',
-						headers: { Accept: 'application/json' },
+						headers: headers,
 						mode: 'cors',
 						cache: 'no-store',
 						credentials: 'omit'
 					});
-
-					if (!response.ok) {
-						continue;
-					}
-
-					var data = await response.json();
-
-					if (data && data.ok && data.plugin === 'saiteban') {
-						return { ok: true, base: base, router: router, info: data };
-					}
 				} catch (error) {
-					networkError = true;
+					continue;
+				}
+
+				var text = await response.text();
+				var data = null;
+
+				try {
+					data = text ? JSON.parse(text) : null;
+				} catch (error) {
+					data = null;
+				}
+
+				if (data && data.ok && data.plugin === 'saiteban') {
+					return {
+						ok: true,
+						base: base,
+						router: router,
+						info: data,
+						// درخواست‌های بعدی هم از همان مسیری بروند که جواب داد.
+						restBase: base,
+						blocked: sawBlocked ? blockedDetail : ''
+					};
+				}
+
+				// سرور جواب داد ولی افزونه پاسخ نداد یا فایروال پیام داد.
+				if (!sawBlocked) {
+					sawBlocked = true;
+					blockedDetail = (response.status || '') + (data && data.message ? ' — ' + String(data.message).slice(0, 160) : '');
 				}
 			}
 		}
 
-		if (networkError) {
-			var insecure = /^http:\/\//i.test(raw) || /^http:\/\//i.test(list[0]);
-
+		if (sawBlocked) {
 			return {
 				ok: false,
-				reason: 'network',
-				message: insecure
-					? 'سایت شما HTTPS ندارد. اپ اندروید فقط با HTTPS کار می‌کند؛ اول گواهی SSL سایت را فعال کنید.'
-					: 'به سایت وصل نشد. سه چیز را بررسی کنید: ۱) آدرس درست باشد ۲) سایت با https باز شود ۳) افزونه سایت‌بان فعال باشد و دسترسی REST بسته نباشد. اگر CDN یا فایروال دارید، مسیر /wp-json/ را باز بگذارید.'
+				reason: 'blocked',
+				message: 'سایت پاسخ داد ولی افزونه سایت‌بان جواب نداد (' + blockedDetail + '). اگر افزونه فعال است، احتمالاً افزونهٔ امنیتی یا فایروال هاست مسیر /wp-json/ و مسیر ساده را بسته است. یک بار افزونه را غیرفعال و دوباره فعال کنید تا مسیرهای تازه ساخته شوند.'
 			};
 		}
 
+		var insecure = /^http:\/\//i.test(raw) || /^http:\/\//i.test(list[0]);
+
 		return {
 			ok: false,
-			reason: 'notfound',
-			message: 'در این آدرس پاسخی از سایت‌بان نیامد. مطمئن شوید افزونه فعال است و در «تنظیمات → پیوندهای یکتا» یک بار ذخیره زده‌اید.'
+			reason: 'network',
+			message: insecure
+				? 'سایت شما HTTPS ندارد. اپ اندروید فقط با HTTPS کار می‌کند؛ اول گواهی SSL سایت را فعال کنید.'
+				: 'به سایت وصل نشد. سه چیز را بررسی کنید: ۱) آدرس درست باشد ۲) سایت با https باز شود ۳) افزونه سایت‌بان فعال باشد. اگر CDN یا فایروال دارید، مسیر /wp-json/ را باز بگذارید.'
 		};
 	};
 
@@ -418,34 +455,49 @@
 			}
 		}
 
-		// ۳) خود افزونه
+		// ۳) خود افزونه از مسیرهای ممکن
 		if (reachable) {
-			try {
-				var ping = await fetch(base + '/wp-json/saiteban/v1/ping', { mode: 'cors', cache: 'no-store', credentials: 'omit' });
-				var body = null;
+			var tried = [
+				{ name: 'wp-json', url: base + '/wp-json/saiteban/v1/ping', headers: {} },
+				{ name: 'rest_route', url: base + '/?rest_route=' + encodeURIComponent('/saiteban/v1/ping'), headers: {} },
+				{ name: 'درگاه افزونه', url: base + '/?saiteban_api=1', headers: { 'X-SB-Route': '/saiteban/v1/ping' } }
+			];
+			var found = null;
+			var last = '';
 
+			for (var k = 0; k < tried.length && !found; k++) {
 				try {
-					body = await ping.json();
+					var ping = await fetch(tried[k].url, {
+						mode: 'cors',
+						cache: 'no-store',
+						credentials: 'omit',
+						headers: tried[k].headers
+					});
+					var body = null;
+
+					try {
+						body = await ping.json();
+					} catch (error) {
+						body = null;
+					}
+
+					if (body && body.plugin === 'saiteban') {
+						found = { path: tried[k].name, version: body.version || '؟' };
+					} else {
+						last = tried[k].name + ': کد ' + ping.status + (body && body.message ? ' — ' + String(body.message).slice(0, 120) : '');
+					}
 				} catch (error) {
-					body = null;
+					last = tried[k].name + ': درخواست بلوکه شد (CORS یا فایروال)';
 				}
-
-				var isPlugin = body && body.plugin === 'saiteban';
-
-				steps.push({
-					step: 'افزونه سایت‌بان',
-					ok: isPlugin,
-					detail: isPlugin
-						? 'افزونه فعال است (نسخه ' + (body.version || '؟') + ').'
-						: 'پاسخ افزونه نیامد. مطمئن شوید افزونه فعال است و پیوندهای یکتا ذخیره شده‌اند.'
-				});
-			} catch (error) {
-				steps.push({
-					step: 'افزونه سایت‌بان',
-					ok: false,
-					detail: 'پاسخ افزونه گرفته نشد؛ نسخه ۱.۴.۰ یا بالاتر را نصب کنید.'
-				});
 			}
+
+			steps.push({
+				step: 'افزونه سایت‌بان',
+				ok: !!found,
+				detail: found
+					? 'افزونه فعال است (نسخه ' + found.version + ')؛ مسیر پاسخ‌دهنده: ' + found.path + '.'
+					: 'پاسخ افزونه نیامد. ' + last
+			});
 		}
 
 		return steps;
@@ -576,7 +628,7 @@
 
 		var code = '';
 
-		var match = value.match(/[?&#]c=([A-Za-z0-9]{8})/);
+		var match = value.match(/[?&#]c=([A-Za-z0-9]{8})/) || value.match(/[?&#]saiteban=([A-Za-z0-9]{8})/);
 		if (match) {
 			code = match[1].toUpperCase();
 		}

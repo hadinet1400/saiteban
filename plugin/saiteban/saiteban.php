@@ -3,7 +3,7 @@
  * Plugin Name: سایت‌بان | Siteban
  * Plugin URI:  https://zhaket.com/
  * Description: مدیریت سایت وردپرس از گوشی؛ اپلیکیشن اندروید (APK) و وب نصب‌شدنی با آدرس سایت، کد اتصال و قفل پین/الگو/بیومتریک. بدون سرور واسط.
- * Version:     1.5.0
+ * Version:     1.6.0
  * Requires at least: 6.0
  * Requires PHP: 8.0
  * Author:      Siteban
@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'SAITEBAN_VERSION', '1.5.0' );
+define( 'SAITEBAN_VERSION', '1.6.0' );
 define( 'SAITEBAN_FILE', __FILE__ );
 define( 'SAITEBAN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SAITEBAN_URL', plugin_dir_url( __FILE__ ) );
@@ -43,6 +43,7 @@ require_once SAITEBAN_DIR . 'includes/class-sb-auth.php';
 require_once SAITEBAN_DIR . 'includes/class-sb-notifier.php';
 require_once SAITEBAN_DIR . 'includes/class-sb-license.php';
 require_once SAITEBAN_DIR . 'includes/class-sb-app.php';
+require_once SAITEBAN_DIR . 'includes/class-sb-connect.php';
 require_once SAITEBAN_DIR . 'includes/class-sb-security.php';
 require_once SAITEBAN_DIR . 'includes/class-sb-rest.php';
 require_once SAITEBAN_DIR . 'includes/class-sb-cors.php';
@@ -66,6 +67,7 @@ function saiteban_boot() {
 	SB_Cors::init();
 	SB_Auth::init();
 	SB_App::init();
+	SB_Connect::init();
 	SB_Security::init();
 	SB_Notifier::init();
 	SB_Admin::init();

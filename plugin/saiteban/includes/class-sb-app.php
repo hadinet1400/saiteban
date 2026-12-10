@@ -74,6 +74,40 @@ class SB_App {
 	}
 
 	/**
+	 * آدرس اتصال: یک لینک که آدرس سایت و کد را با هم دارد.
+	 *
+	 * @param string $code کد اتصال.
+	 * @return string
+	 */
+	public static function connect_url( $code ) {
+		return self::runtime_url() . '#/pair?c=' . rawurlencode( (string) $code );
+	}
+
+	/**
+	 * آدرس اتصال برای اپ نصب‌شده روی گوشی.
+	 *
+	 * @param string $code کد اتصال.
+	 * @return string
+	 */
+	public static function standalone_connect_url( $code ) {
+		$external = trim( (string) SB_Settings::get( 'standalone_app_url', '' ) );
+
+		if ( '' === $external ) {
+			return '';
+		}
+
+		return esc_url_raw(
+			add_query_arg(
+				array(
+					'site' => home_url( '/' ),
+					'c'    => (string) $code,
+				),
+				$external
+			) . '#/pair?c=' . rawurlencode( (string) $code )
+		);
+	}
+
+	/**
 	 * سرو کردن فایل اپ.
 	 */
 	public static function serve() {

@@ -124,6 +124,9 @@ class SB_REST {
 			array( 'GET', '/devices', array( 'SB_Config', 'devices' ), 'admin' ),
 			array( 'POST', '/devices', array( 'SB_Config', 'create_pair_code' ), 'admin' ),
 			array( 'POST', '/devices/(?P<id>\d+)/revoke', array( 'SB_Config', 'revoke_device' ), 'admin' ),
+
+			// ورود به پیشخوان وردپرس بدون رمز وردپرس (لینک یک‌بارمصرف).
+			array( 'POST', '/admin-login', array( 'SB_Connect', 'rest_login_link' ), 'admin' ),
 		);
 
 		foreach ( $routes as $route ) {
@@ -176,7 +179,12 @@ class SB_REST {
 			// لایسنس: فقط وقتی سخت‌گیری روشن است و حالت نمایشی خاموش.
 			// مسیرهای لایسنس، تنظیمات و دستگاه‌ها همیشه باز می‌مانند تا راه رهایی وجود داشته باشد.
 			$route = (string) $request->get_route();
-			$exempt = ( false !== strpos( $route, '/license/' ) || false !== strpos( $route, '/config' ) || false !== strpos( $route, '/devices' ) );
+			$exempt = (
+				false !== strpos( $route, '/license/' )
+				|| false !== strpos( $route, '/config' )
+				|| false !== strpos( $route, '/devices' )
+				|| false !== strpos( $route, '/admin-login' )
+			);
 
 			if ( 'read' !== $scope && ! $exempt && SB_License::is_blocking() ) {
 				return SB_Auth::error( 'sb_license_required', 'برای تغییر سایت، لایسنس را فعال کنید یا حالت نمایشی را روشن بگذارید.', 402 );

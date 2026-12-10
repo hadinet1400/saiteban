@@ -52,6 +52,9 @@ public class MainActivity extends Activity {
 	private ValueCallback<Uri[]> filePathCallback;
 	private String pendingBioId;
 
+	/** مبدأ بیرونی که داخل همین WebView باز است (مثلاً پیشخوان وردپرس). */
+	private String inAppOrigin;
+
 	@SuppressLint("SetJavaScriptEnabled")
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
@@ -77,7 +80,7 @@ public class MainActivity extends Activity {
 		settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
 
 		// نشانه‌گذاری تا خود اپ بداند داخل APK اجرا می‌شود.
-		settings.setUserAgentString(settings.getUserAgentString() + " SitebanApp/1.5.0");
+		settings.setUserAgentString(settings.getUserAgentString() + " SitebanApp/1.6.0");
 
 		// پل بومی برای اثر انگشت/چهره (WebView خودش WebAuthn ندارد).
 		webView.addJavascriptInterface(new NativeBridge(), "SitebanNative");
@@ -105,9 +108,27 @@ public class MainActivity extends Activity {
 					return false;
 				}
 
+				// درخواست اپ برای باز کردن پیشخوان در همین پنجره.
+				if ("siteban".equals(uri.getScheme()) && "open".equals(uri.getHost())) {
+					String target = uri.getQueryParameter("url");
+
+					if (target != null && (target.startsWith("https://") || target.startsWith("http://"))) {
+						Uri parsed = Uri.parse(target);
+						inAppOrigin = parsed.getScheme() + "://" + parsed.getHost();
+						view.loadUrl(target);
+					}
+
+					return true;
+				}
+
 				String origin = uri.getScheme() + "://" + uri.getHost();
 
 				if (APP_ORIGIN.equals(origin)) {
+					return false;
+				}
+
+				// وقتی داخل پیشخوان سایت هستیم، لینک‌های همان سایت هم در اپ بمانند.
+				if (inAppOrigin != null && inAppOrigin.equals(origin)) {
 					return false;
 				}
 
@@ -314,7 +335,7 @@ public class MainActivity extends Activity {
 		 */
 		@JavascriptInterface
 		public String version() {
-			return "1.5.0";
+			return "1.6.0";
 		}
 	}
 

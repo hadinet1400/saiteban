@@ -37,6 +37,19 @@ class SB_Cors {
 	private static function is_api_request() {
 		$uri = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '';
 
+		// درگاه اپ که بدون /wp-json کار می‌کند.
+		if ( isset( $_GET['saiteban_api'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			return true;
+		}
+
+		if ( false !== strpos( $uri, '/' . SAITEBAN_APP_SLUG . '/api' ) ) {
+			return true;
+		}
+
+		if ( false !== strpos( $uri, 'action=saiteban_api' ) ) {
+			return true;
+		}
+
 		if ( false !== strpos( $uri, '/wp-json/' . SAITEBAN_REST_NS ) ) {
 			return true;
 		}

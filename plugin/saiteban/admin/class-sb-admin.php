@@ -122,20 +122,14 @@ class SB_Admin {
 
 		$pair_url = '';
 		$standalone_url = '';
+		$connect_url = '';
+		$standalone_connect = '';
 
 		if ( is_array( $last_code ) && ! empty( $last_code['code'] ) ) {
-			$pair_url = $app_url . '#/pair?c=' . rawurlencode( $last_code['code'] );
-
-			$external = trim( (string) SB_Settings::get( 'standalone_app_url', '' ) );
-			if ( '' !== $external ) {
-				$standalone_url = add_query_arg(
-					array(
-						'site' => home_url( '/' ),
-						'c'    => $last_code['code'],
-					),
-					$external
-				);
-			}
+			$pair_url            = SB_App::connect_url( $last_code['code'] );
+			$connect_url         = $pair_url;
+			$standalone_url      = SB_App::standalone_connect_url( $last_code['code'] );
+			$standalone_connect  = $standalone_url;
 		}
 
 		include SAITEBAN_DIR . 'admin/views/connect.php';
@@ -172,7 +166,8 @@ class SB_Admin {
 		switch ( $task ) {
 			case 'create_code':
 				$scope = isset( $_POST['scope'] ) ? sanitize_key( wp_unslash( $_POST['scope'] ) ) : 'admin';
-				$code  = SB_Auth::create_pairing_code( $scope, get_current_user_id(), 'اتصال از پیشخوان' );
+				// آدرس اتصال باید وقتی کاربر به اپ می‌رود هنوز معتبر باشد.
+				$code  = SB_Auth::create_pairing_code( $scope, get_current_user_id(), 'اتصال از پیشخوان', HOUR_IN_SECONDS );
 
 				set_transient(
 					'sb_last_code_' . get_current_user_id(),
@@ -184,7 +179,7 @@ class SB_Admin {
 					(int) $code['expires']
 				);
 
-				self::flash( 'کد اتصال ساخته شد. تا ۱۰ دقیقه دیگر معتبر است.' );
+				self::flash( 'آدرس اتصال ساخته شد. تا ۱ ساعت دیگر معتبر است.' );
 				break;
 
 			case 'revoke_device':
