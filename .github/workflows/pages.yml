@@ -1,7 +1,8 @@
 name: Deploy App (PWA)
 
-# اپ مستقل را روی GitHub Pages منتشر می‌کند تا روی گوشی نصب شود
-# و به هر سایتی که افزونه سایت‌بان دارد وصل شود.
+# اپ مستقل را در برنچ gh-pages منتشر می‌کند تا روی گوشی نصب شود
+# و بتواند به هر سایتی که افزونه سایت‌بان دارد وصل شود.
+# آدرس نهایی: https://<user>.github.io/saiteban/
 on:
   push:
     branches: [main]
@@ -11,51 +12,49 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
 
 concurrency:
-  group: pages
+  group: pages-deploy
   cancel-in-progress: true
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
 
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-
     steps:
-      - name: Checkout
+      - name: Checkout source
         uses: actions/checkout@v4
-
-      - name: Prepare static site
-        run: |
-          mkdir -p _site
-          cp -r plugin/saiteban/app/. _site/
-          # در GitHub Pages مسیر زیرپوشه است؛ مسیرهای نسبی اپ درست کار می‌کنند.
-          ls -la _site
 
       - name: Verify app shell
         run: |
-          test -f _site/index.html || { echo "index.html نیست"; exit 1; }
-          test -f _site/js/app.js || { echo "app.js نیست"; exit 1; }
-          test -f _site/manifest.webmanifest || { echo "manifest نیست"; exit 1; }
+          test -f plugin/saiteban/app/index.html || { echo "index.html نیست"; exit 1; }
+          test -f plugin/saiteban/app/js/app.js || { echo "app.js نیست"; exit 1; }
+          test -f plugin/saiteban/app/js/lock.js || { echo "lock.js نیست"; exit 1; }
+          test -f plugin/saiteban/app/manifest.webmanifest || { echo "manifest نیست"; exit 1; }
           echo "اپ سالم است."
 
-      - name: Setup Pages
-        uses: actions/configure-pages@v5
-        with:
-          # اگر Pages در ریپو فعال نباشد، خودکار فعالش می‌کند.
-          enablement: true
+      - name: Publish to gh-pages
+        run: |
+          set -e
+          rm -rf /tmp/publish
+          mkdir -p /tmp/publish
+          cp -r plugin/saiteban/app/. /tmp/publish/
+          # جلوگیری از پردازش Jekyll روی فایل‌های اپ
+          touch /tmp/publish/.nojekyll
 
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: _site
+          cd /tmp/publish
+          git init -q
+          git checkout -q -b gh-pages
+          git config user.name "siteban-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A
+          git commit -q -m "انتشار اپ سایت‌بان ${GITHUB_SHA::7}" || echo "تغییری نبود"
+          git push --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" gh-pages
 
-      - name: Deploy
-        id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Summary
+        run: |
+          OWNER="${GITHUB_REPOSITORY%%/*}"
+          REPO="${GITHUB_REPOSITORY##*/}"
+          echo "### اپ منتشر شد" >> "$GITHUB_STEP_SUMMARY"
+          echo "https://${OWNER,,}.github.io/${REPO}/" >> "$GITHUB_STEP_SUMMARY"
