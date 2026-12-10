@@ -1,0 +1,279 @@
+#!/usr/bin/env node
+/**
+ * آزمون دود رابط کاربری (بدون مرورگر).
+ *
+ * چرا؟
+ * چون نمی‌شود مرورگر اجرا کرد، این اسکریپت همان HTML و JS واقعی اپ را در
+ * jsdom بار می‌کند و مطمئن می‌شود:
+ *   - صفحه خانه با «همه بخش‌ها» و دکمه پیشخوان وردپرس ساخته می‌شود،
+ *   - صفحه دیدگاه‌ها بدون خطا رندر می‌شود،
+ *   - انتخاب‌گر تصویر شاخص در ویرایشگر واقعاً باز می‌شود و تصویر را برمی‌گرداند.
+ *
+ * اجرا:  node tools/ui-smoke.js
+ */
+
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const { JSDOM, VirtualConsole } = require('jsdom');
+
+const APP = path.join(__dirname, '..', 'plugin', 'saiteban', 'app');
+const BASE = 'https://example.test';
+
+const virtualConsole = new VirtualConsole();
+const pageErrors = [];
+
+virtualConsole.on('jsdomError', (error) => {
+	pageErrors.push(error.message);
+});
+virtualConsole.on('error', (message) => {
+	pageErrors.push(String(message));
+});
+
+const html = fs.readFileSync(path.join(APP, 'index.html'), 'utf8');
+const dom = new JSDOM(html, {
+	url: BASE + '/saiteban/index.html',
+	runScripts: 'outside-only',
+	pretendToBeVisual: true,
+	virtualConsole
+});
+
+const { window } = dom;
+
+/* ---------- بدل شبکه ---------- */
+
+const media = [
+	{ id: 11, title: 'پوستر ۱', url: BASE + '/a.jpg', thumb: BASE + '/a-300.jpg' },
+	{ id: 12, title: 'پوستر ۲', url: BASE + '/b.jpg', thumb: BASE + '/b-300.jpg' }
+];
+
+const routes = {
+	'/me': {
+		site: { name: 'سایت نمونه', url: BASE, wp_version: '6.7', plugin_version: '2.5.0', base: BASE },
+		device: { scope: 'admin', name: 'گوشی' },
+		user: { name: 'مدیر', email: 'a@b.c', can: { admin: true } },
+		modules: { content: 1, media: 1, comments: 1, health: 1, users: 1, plugins: 1, site: 1 },
+		counts: { posts: 12, pages: 3, comments: 4, media: 8, users: 2, products: 0, drafts: 1, comments_pending: 2 },
+		license: {},
+		profile: { kind: 'video' }
+	},
+	'/dashboard': {
+		session: {
+			site: { name: 'سایت نمونه', url: BASE, wp_version: '6.7', plugin_version: '2.5.0' },
+			device: { scope: 'admin' },
+			user: { name: 'مدیر', can: { admin: true } },
+			counts: { posts: 12, pages: 3, comments: 4, media: 8, users: 2, products: 0 },
+			modules: { content: 1, media: 1, comments: 1, health: 1, users: 1, plugins: 1, site: 1 },
+			license: {}
+		},
+		stats: { posts: 12, pages: 3, comments: 4, media: 8, users: 2, products: 0 },
+		visits: null,
+		woo: null,
+		health: null,
+		notifications: [],
+		content: { recent: [] }
+	},
+	'/comments': {
+		counts: { pending: 2, approved: 1, spam: 0 },
+		items: [
+			{
+				id: 5,
+				author: 'کاربر',
+				avatar: BASE + '/av.png',
+				date: '2026-12-01T10:00:00',
+				post_title: 'یک نوشته با عنوان خیلی طولانی برای آزمون سرریز',
+				content: 'دیدگاه کوتاه',
+				status: 'pending'
+			}
+		]
+	},
+	'/media': { items: media },
+	'/types': {
+		items: [
+			{ slug: 'post', name: 'نوشته‌ها', count: 12 },
+			{ slug: 'movie', name: 'فیلم‌ها', count: 5 },
+			{ slug: 'page', name: 'برگه‌ها', count: 3 }
+		]
+	},
+	'/taxonomies': {
+		items: [
+			{ slug: 'category', label: 'دسته‌ها', singular: 'دسته', hierarchical: true, terms: [{ id: 1, name: 'خبر', slug: 'news', count: 3 }] },
+			{ slug: 'genre', label: 'ژانرها', singular: 'ژانر', hierarchical: false, terms: [{ id: 7, name: 'اکشن', slug: 'action', count: 9 }] }
+		]
+	},
+	'/posts': { items: [], total: 0, pages: 1, page: 1 },
+	'/fields': { items: [] }
+};
+
+function payloadFor(url) {
+	const clean = url.replace(/^https?:\/\/[^/]+/, '').split('?')[0];
+	const marker = '/saiteban/v1';
+	const index = clean.indexOf(marker);
+	const route = index === -1 ? clean : clean.slice(index + marker.length);
+
+	if (routes[route]) {
+		return routes[route];
+	}
+
+	if (/^\/posts\/\d+$/.test(route)) {
+		return {
+			id: 0,
+			type: 'movie',
+			status: 'draft',
+			title: '',
+			content: '',
+			excerpt: '',
+			featured_id: 0,
+			featured: '',
+			categories: [],
+			tags: [],
+			taxonomies: {},
+			field_schema: [],
+			fields: {}
+		};
+	}
+
+	return { ok: true, items: [] };
+}
+
+window.fetch = function (url) {
+	const text = JSON.stringify(payloadFor(String(url)));
+
+	return Promise.resolve({
+		ok: true,
+		status: 200,
+		headers: { get: () => 'application/json' },
+		text: () => Promise.resolve(text),
+		json: () => Promise.resolve(JSON.parse(text))
+	});
+};
+
+// jsdom اخیر crypto.subtle دارد؛ اگر نداشت تنها چیزی که لازم است نانس است.
+if (!window.crypto || !window.crypto.getRandomValues) {
+	Object.defineProperty(window, 'crypto', {
+		configurable: true,
+		value: { getRandomValues: (buffer) => buffer }
+	});
+}
+
+window.matchMedia = window.matchMedia || function () {
+	return { matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} };
+};
+
+window.scrollTo = () => {};
+
+/* ---------- بارگذاری اسکریپت‌های واقعی اپ ---------- */
+
+const scripts = [
+	'icons.js', 'store.js', 'ui.js', 'api.js', 'qr.js', 'lock.js', 'app.js',
+	'views-sale.js', 'editor.js', 'views-content.js', 'views-system.js', 'views-site.js'
+];
+
+window.localStorage.setItem('sb.store.v2', JSON.stringify({
+	v: 2,
+	activeId: 'site-1',
+	sites: [{
+		id: 'site-1',
+		base: BASE,
+		router: 'pretty',
+		auth: 'header',
+		name: 'سایت نمونه',
+		deviceId: 'dev',
+		secret: 'sec',
+		scope: 'admin',
+		addedAt: Date.now(),
+		lastUsed: Date.now()
+	}],
+	lock: { type: 'none', salt: '', hash: '', iter: 0, credId: '', timeout: 60 }
+}));
+
+for (const file of scripts) {
+	try {
+		window.eval(fs.readFileSync(path.join(APP, 'js', file), 'utf8'));
+	} catch (error) {
+		console.error('خطا در بارگذاری ' + file + ': ' + error.message);
+		process.exit(1);
+	}
+}
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function go(hash) {
+	window.location.hash = hash;
+	await wait(900);
+}
+
+const problems = [];
+
+function check(label, condition) {
+	if (condition) {
+		console.log('  ✓ ' + label);
+	} else {
+		console.log('  ✗ ' + label);
+		problems.push(label);
+	}
+}
+
+(async () => {
+	window.document.dispatchEvent(new window.Event('DOMContentLoaded'));
+	await wait(700);
+
+	const doc = window.document;
+	const app = doc.getElementById('app');
+
+	console.log('صفحه خانه:');
+	app.querySelector('[data-nav="dashboard"]');
+	check('دکمه پیشخوان وردپرس هست', !!app.querySelector('[data-open-admin]'));
+	check('همه بخش‌ها نمایش داده می‌شود', app.querySelectorAll('.section-grid .section-tile').length >= 9);
+	check('کارت آمار ساخته شد', app.querySelectorAll('.stat-card').length >= 4);
+
+	console.log('صفحه دیدگاه‌ها:');
+	await go('#/comments');
+	check('کارت دیدگاه ساخته شد', !!app.querySelector('.card .avatar'));
+	check('دکمه‌های اقدام دیدگاه هست', app.querySelectorAll('[data-approve]').length === 1);
+
+	console.log('ویرایشگر و تصویر شاخص:');
+	await go('#/content/new');
+	const pick = app.querySelector('#pick-featured');
+	check('دکمه «از رسانه» هست', !!pick);
+
+	if (pick) {
+		pick.dispatchEvent(new window.Event('click', { bubbles: true }));
+		await wait(300);
+
+		const sheet = doc.querySelector('#sheet-host .sheet');
+		check('پنجره انتخاب تصویر باز شد', !!sheet);
+		check('تصاویر کتابخانه نشان داده شد', (doc.querySelectorAll('#sheet-host [data-pick]').length === 2));
+
+		const first = doc.querySelector('#sheet-host [data-pick]');
+		if (first) {
+			first.dispatchEvent(new window.Event('click', { bubbles: true }));
+			await wait(200);
+
+			const preview = app.querySelector('#featured-box img');
+			check('تصویر انتخابی در پیش‌نمایش نشست', !!preview && /a-300\.jpg/.test(preview.getAttribute('src')));
+			check('دکمه حذف تصویر فعال شد', !app.querySelector('#clear-featured').classList.contains('hidden'));
+		}
+	}
+
+	console.log('طبقه‌بندی‌ها (ژانر):');
+	await go('#/content');
+	await go('#/content/new');
+	const taxLabels = Array.from(app.querySelectorAll('[data-tax-term]')).map((node) => node.getAttribute('data-tax-term'));
+	check('تاکسونومی ژانر با گزینه‌هایش آمد', app.querySelector('[data-tax-term="genre"][data-term-id="7"]') !== null);
+	check('تاکسونومی دسته هم آمد', app.querySelector('[data-tax-term="category"]') !== null);
+
+	if (pageErrors.length) {
+		console.log('\nخطاهای صفحه:');
+		pageErrors.forEach((line) => console.log('  - ' + line));
+		problems.push('خطای اجرای صفحه');
+	}
+
+	if (problems.length) {
+		console.log('\nنتیجه: ' + problems.length + ' مورد ناموفق.');
+		process.exit(1);
+	}
+
+	console.log('\nنتیجه: همه بررسی‌ها موفق.');
+})();
