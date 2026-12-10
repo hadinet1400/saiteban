@@ -1,7 +1,18 @@
+// ریشه تنظیمات پروژه سایت‌بان اندروید
+//
+// مخزن‌ها به ترتیب امتحان می‌شوند. Maven Central گاهی با خطای 429
+// (تعداد درخواست زیاد) پاسخ می‌دهد و بیلد را می‌خواباند؛ برای همین
+// چند آینه و مخزن جایگزین هم آمده‌اند تا بیلد به یک سرویس وابسته نباشد.
+
 pluginManagement {
 	repositories {
 		google()
 		mavenCentral()
+		// آینه‌های جایگزین Maven Central
+		maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+		maven { url = uri('https://repo.maven.apache.org/maven2') }
+		maven { url = uri('https://plugins.gradle.org/m2/') }
+		maven { url = uri('https://jitpack.io') }
 		gradlePluginPortal()
 	}
 }
@@ -11,6 +22,9 @@ dependencyResolutionManagement {
 	repositories {
 		google()
 		mavenCentral()
+		maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+		maven { url = uri('https://repo.maven.apache.org/maven2') }
+		maven { url = uri('https://jitpack.io') }
 	}
 }
 

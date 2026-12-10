@@ -78,7 +78,7 @@ public class MainActivity extends Activity {
 		settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
 
 		// نشانه‌گذاری تا خود اپ بداند داخل APK اجرا می‌شود.
-		settings.setUserAgentString(settings.getUserAgentString() + " SitebanApp/2.3.0");
+		settings.setUserAgentString(settings.getUserAgentString() + " SitebanApp/2.3.1");
 
 		// پل بومی برای اثر انگشت/چهره (WebView خودش WebAuthn ندارد).
 		webView.addJavascriptInterface(new NativeBridge(), "SitebanNative");
@@ -215,21 +215,30 @@ public class MainActivity extends Activity {
 			|| (Build.VERSION.SDK_INT >= 29 && pm.hasSystemFeature(PackageManager.FEATURE_FACE))
 			|| (Build.VERSION.SDK_INT >= 29 && pm.hasSystemFeature(PackageManager.FEATURE_IRIS));
 
-		if (!hardware) {
-			return false;
-		}
-
 		KeyguardManager keyguard = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
 
 		if (keyguard == null) {
 			return false;
 		}
 
-		if (Build.VERSION.SDK_INT >= 23) {
-			return keyguard.isDeviceSecure();
+		boolean secure = Build.VERSION.SDK_INT >= 23 ? keyguard.isDeviceSecure() : keyguard.isKeyguardSecure();
+
+		// حتی اگر حسگر نباشد، تأیید با قفل صفحه گوشی هم پذیرفته است.
+		if (!hardware) {
+			return secure;
 		}
 
-		return keyguard.isKeyguardSecure();
+		if (!secure) {
+			return false;
+		}
+
+		if (Build.VERSION.SDK_INT >= 28) {
+			// روی برخی ROMها حسگر هست ولی ثبت نشده؛ همین بررسی جلوی
+			// باز شدن پنجره‌ای که همیشه خطا می‌دهد را می‌گیرد.
+			return BioPrompt.isAvailable(this);
+		}
+
+		return true;
 	}
 
 	/**
@@ -247,6 +256,12 @@ public class MainActivity extends Activity {
 			BioPrompt.show(this, new BioPrompt.Callback() {
 				@Override
 				public void done(boolean ok, String message) {
+					// پنجره باز نشد: با قفل صفحه سیستم ادامه بده تا کاربر گیر نکند.
+					if (!ok && "FALLBACK".equals(message)) {
+						confirmWithDeviceLock(id);
+						return;
+					}
+
 					sendBioResult(id, ok, message);
 				}
 			});
@@ -254,12 +269,28 @@ public class MainActivity extends Activity {
 		}
 
 		// اندروید قدیمی‌تر: تأیید با رمز/الگوی خود دستگاه.
+		confirmWithDeviceLock(id);
+	}
+
+	/**
+	 * تأیید با قفل صفحه گوشی (رمز/الگو/اثر انگشت سیستم).
+	 * این مسیر روی همه گوشی‌ها کار می‌کند و پشتیبان اثر انگشت است.
+	 *
+	 * @param id شناسه درخواست.
+	 */
+	private void confirmWithDeviceLock(String id) {
 		try {
 			KeyguardManager keyguard = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+
+			if (keyguard == null) {
+				sendBioResult(id, false, "قفل صفحه گوشی در دسترس نیست.");
+				return;
+			}
+
 			Intent intent = keyguard.createConfirmDeviceCredentialIntent("سایت‌بان", "برای ورود تأیید کنید");
 
 			if (intent == null) {
-				sendBioResult(id, false, "تأیید قفل صفحه ممکن نشد.");
+				sendBioResult(id, false, "برای استفاده از اثر انگشت، اول قفل صفحه گوشی را روشن کنید.");
 				return;
 			}
 
@@ -349,7 +380,7 @@ public class MainActivity extends Activity {
 		 */
 		@JavascriptInterface
 		public String version() {
-			return "2.3.0";
+			return "2.3.1";
 		}
 	}
 

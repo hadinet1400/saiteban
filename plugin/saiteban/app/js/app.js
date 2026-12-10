@@ -789,6 +789,7 @@
 
 	function showLockScreen() {
 		App.locked = true;
+		document.body.classList.add('lock-screen');
 
 		var app = document.getElementById('app');
 		var boot = document.getElementById('boot');
@@ -833,6 +834,8 @@
 		function unlocked() {
 			Lock.resetFailures();
 			App.locked = false;
+			App.bioPrompted = false;
+			document.body.classList.remove('lock-screen');
 			enterApp();
 		}
 
@@ -855,6 +858,7 @@
 				'اگر قفل را فراموش کرده‌اید، باید با یک کد اتصال تازه از پیشخوان سایت دوباره وصل شوید. ادامه می‌دهید؟',
 				function () {
 					Store.clearLock();
+					document.body.classList.remove('lock-screen');
 					if (API.site) {
 						Store.removeSite(API.site.id);
 						API.site = Store.active();
@@ -875,6 +879,7 @@
 			Lock.renderPattern(host, {
 				title: 'الگو را بکشید',
 				subtitle: site.name || '',
+				icon: 'grid',
 				extra: extra,
 				onSubmit: function (seq) {
 					return Lock.checkPattern(lockedLock(), seq).then(function (ok) {
@@ -891,6 +896,7 @@
 				title: bioReady ? 'رمز یا اثر انگشت' : 'رمز را وارد کنید',
 				subtitle: site.name || '',
 				length: lock.len || 4,
+				icon: bioReady ? 'fingerprint' : 'lock',
 				bio: bioReady,
 				extra: extra,
 				onBio: bioReady ? runBio : null,
@@ -915,19 +921,61 @@
 			forgotButton.addEventListener('click', forgot);
 		}
 
+		var bioAttempts = 0;
+		var bioBusy = false;
+
 		if (bioReady) {
-			setTimeout(runBio, 350);
+			// یک بار خودکار پیشنهاد می‌شود؛ نه در هر بار رندر.
+			if (!App.bioPrompted) {
+				App.bioPrompted = true;
+				setTimeout(runBio, 450);
+			} else {
+				Lock.showNotice('برای ورود دکمه اثر انگشت را بزنید.', '');
+			}
 		}
 
 		async function runBio() {
+			if (bioBusy) {
+				return;
+			}
+
+			bioBusy = true;
+			bioAttempts += 1;
+
+			Lock.showNotice('در انتظار تأیید اثر انگشت…', '');
+
 			try {
 				var ok = await Lock.verifyBio(lockedLock());
 
 				if (ok) {
+					Lock.clearNotice();
 					unlocked();
+					return;
 				}
+
+				Lock.showNotice('تأیید انجام نشد. دوباره تلاش کنید یا رمز را بزنید.', 'err');
 			} catch (error) {
-				UI.toast('بیومتریک انجام نشد؛ رمز را وارد کنید.', 'err');
+				var reason = (error && error.message) ? String(error.message) : '';
+
+				// پیام خود سیستم‌عامل را نشان می‌دهیم، نه یک جمله کلی.
+				Lock.showNotice(
+					reason && reason !== 'لغو شد.'
+						? 'اثر انگشت انجام نشد: ' + reason + ' — می‌توانید رمز را وارد کنید.'
+						: 'اثر انگشت لغو شد. رمز را وارد کنید یا دوباره تلاش کنید.',
+					'err'
+				);
+
+				// بعد از چند خطای پشت‌سرهم، دکمه اثر انگشت را کنار می‌گذاریم
+				// تا کاربر گیر نکند و مستقیم رمز بزند.
+				if (bioAttempts >= 3) {
+					var bioBtn = host.querySelector('[data-bio]');
+
+					if (bioBtn) {
+						bioBtn.hidden = true;
+					}
+				}
+			} finally {
+				bioBusy = false;
 			}
 		}
 	}
@@ -946,6 +994,9 @@
 		var site = API.site || {};
 
 		hideBoot();
+
+		document.body.classList.remove('lock-screen');
+		App.bioPrompted = false;
 
 		app.hidden = false;
 		app.innerHTML = '';

@@ -61,7 +61,23 @@ jobs:
         working-directory: android
         run: |
           set -o pipefail
-          gradle --no-daemon --console=plain assembleRelease 2>&1 | tee /tmp/android-build.log
+          # Maven Central گاهی خطای 429 می‌دهد؛ تا سه بار تلاش می‌کنیم
+          # و بین تلاش‌ها صبر می‌کنیم تا محدودیت نرخ برداشته شود.
+          for attempt in 1 2 3; do
+            echo "--- تلاش $attempt ---"
+            if gradle --no-daemon --console=plain assembleRelease 2>&1 | tee /tmp/android-build.log; then
+              echo "بیلد در تلاش $attempt موفق شد."
+              exit 0
+            fi
+
+            if [ "$attempt" -lt 3 ]; then
+              echo "بیلد ناموفق بود؛ ۳۰ ثانیه صبر و تلاش دوباره…"
+              sleep 30
+            fi
+          done
+
+          echo "بیلد پس از سه تلاش ناموفق ماند."
+          exit 1
 
       - name: Upload build log
         if: always()

@@ -49,7 +49,9 @@
 		video: '<rect x="2.5" y="5.5" width="13" height="13" rx="2.5"/><path d="m15.5 10 5-3v10l-5-3z"/>',
 		music: '<circle cx="7" cy="17.5" r="2.5"/><circle cx="18" cy="15" r="2.5"/><path d="M9.5 17.5V7l11-2v10"/>',
 		pin: '<path d="M12 21s7-6.5 7-11.5a7 7 0 1 0-14 0C5 14.5 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.6"/>',
-		star: '<path d="m12 3.5 2.6 5.6 6 .8-4.4 4.2 1.1 6-5.3-3-5.3 3 1.1-6L3.4 9.9l6-.8z"/>'
+		star: '<path d="m12 3.5 2.6 5.6 6 .8-4.4 4.2 1.1 6-5.3-3-5.3 3 1.1-6L3.4 9.9l6-.8z"/>',
+		fingerprint: '<path d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5"/><path d="M3.5 12A8.5 8.5 0 0 1 12 3.5"/><path d="M6.2 12a5.8 5.8 0 0 1 11.6 0c0 3.2-.4 5.4-1.2 7.4"/><path d="M9 12a3 3 0 0 1 6 0c0 3.6-.6 6.2-1.9 8.7"/><path d="M12 12c0 3-.3 5.4-1.4 8"/><path d="M5.4 16.6c.5-1.5.7-3 .7-4.6"/>',
+		keypad: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>'
 	};
 
 	var ICONS = {

@@ -536,7 +536,8 @@
 			[1, 2, 3, 4, 5, 6, 7, 8, 9].map(function (n) {
 				return '<button type="button" data-key="' + n + '">' + UI.num(n) + '</button>';
 			}).join('') +
-			'<button type="button" class="pin-fn" data-bio ' + (opts.bio ? '' : 'hidden') + '>👆</button>' +
+			'<button type="button" class="pin-fn" data-bio aria-label="تأیید با اثر انگشت" ' + (opts.bio ? '' : 'hidden') + '>' +
+			(typeof global.Icons !== 'undefined' ? global.Icons.svg('fingerprint', 26) : '👆') + '</button>' +
 			'<button type="button" data-key="0">۰</button>' +
 			'<button type="button" class="pin-fn" data-back>⌫</button>' +
 			'<button type="button" class="pin-ok" data-ok hidden>تأیید</button>' +
@@ -546,6 +547,26 @@
 
 		var dots = root.querySelector('[data-dots]');
 		var error = root.querySelector('[data-error]');
+
+		// پیام وضعیت زیر نقطه‌ها (برای اثر انگشت)؛ تا پیام شناور روی دکمه‌ها نیفتد.
+		Lock.showNotice = function (message, kind) {
+			if (!error) {
+				return;
+			}
+
+			error.textContent = message || '';
+			error.classList.remove('ok-text', 'err-text');
+
+			if (kind === 'ok') {
+				error.classList.add('ok-text');
+			} else if (kind === 'err') {
+				error.classList.add('err-text');
+			}
+		};
+
+		Lock.clearNotice = function () {
+			Lock.showNotice('');
+		};
 
 		function paint() {
 			var html = '';
@@ -639,8 +660,16 @@
 				return;
 			}
 
-			if (event.target.closest('[data-bio]') && opts.onBio) {
-				opts.onBio();
+			var bioButton = event.target.closest('[data-bio]');
+
+			if (bioButton && opts.onBio) {
+				bioButton.classList.add('busy');
+
+				Promise.resolve(opts.onBio()).then(function () {
+					bioButton.classList.remove('busy');
+				}).catch(function () {
+					bioButton.classList.remove('busy');
+				});
 			}
 		});
 

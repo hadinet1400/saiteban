@@ -2293,3 +2293,67 @@ html[data-theme="dark"] {
 	padding: 0 7px;
 	line-height: 1.7;
 }
+
+/* ---------- صفحه قفل: چیدمان و پیام‌ها ---------- */
+
+/* در صفحه قفل نوار تب نیست؛ پیام شناور نباید روی دکمه‌ها بیفتد. */
+body.lock-screen .toasts {
+	bottom: auto;
+	top: calc(14px + var(--safe-top));
+}
+
+body.lock-screen .app {
+	padding-bottom: calc(16px + var(--safe-bottom));
+}
+
+.lock-avatar svg {
+	width: 34px;
+	height: 34px;
+}
+
+.lock-avatar {
+	color: var(--brand);
+}
+
+.pin-error.ok-text {
+	color: var(--ok);
+}
+
+.pin-error.err-text {
+	color: var(--danger);
+}
+
+.pin-pad .pin-fn svg {
+	width: 26px;
+	height: 26px;
+}
+
+.pin-pad .pin-fn {
+	color: var(--muted);
+	display: grid;
+	place-items: center;
+}
+
+.pin-pad .pin-fn.busy {
+	animation: pulse 1.2s ease-in-out infinite;
+	color: var(--brand);
+}
+
+.pin-pad .pin-ok[hidden] {
+	display: none !important;
+}
+
+.lock-foot {
+	padding-bottom: 10px;
+}
+
+.lock-foot .btn {
+	min-width: 180px;
+}
+
+/* پیام وضعیت زیر نقطه‌ها جای کافی داشته باشد (تا دو خط متن). */
+.pin-error {
+	min-height: 34px;
+	line-height: 1.6;
+	padding: 0 8px;
+}
