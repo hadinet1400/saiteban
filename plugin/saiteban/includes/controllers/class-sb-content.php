@@ -548,7 +548,9 @@ class SB_Content {
 			foreach ( $extra as $taxonomy => $term_ids ) {
 				$taxonomy = sanitize_key( (string) $taxonomy );
 
-				if ( ! in_array( $taxonomy, (array) $allowed, true ) || in_array( $taxonomy, array( 'category', 'post_tag', 'post_format' ), true ) ) {
+				// دسته و برچسب هم از همین مسیر پذیرفته می‌شوند؛ خود فرم پس از
+				// این بخش اجرا می‌شود، پس مقدار نهایی همان انتخاب کاربر است.
+				if ( ! in_array( $taxonomy, (array) $allowed, true ) || 'post_format' === $taxonomy ) {
 					continue;
 				}
 
