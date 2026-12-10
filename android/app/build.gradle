@@ -7,10 +7,7 @@ plugins {
 // فایل‌های اپ (HTML/CSS/JS) که داخل APK بسته‌بندی می‌شوند.
 def webSource = file('../../plugin/saiteban/app')
 
-// امضای ثابت تا نسخه‌های بعدی روی نسخه نصب‌شده به‌روزرسانی شوند.
-def keystoreFile = rootProject.file('keystore/saiteban.p12')
-def hasKeystore = keystoreFile.exists()
-def storePass = System.getenv('SB_KEYSTORE_PASS') ?: 'siteban2024'
+// امضا در workflow با apksigner انجام می‌شود (فایل کلید در android/keystore).
 
 android {
 	namespace 'ir.siteban.app'
@@ -20,35 +17,19 @@ android {
 		applicationId 'ir.siteban.app'
 		minSdk 23
 		targetSdk 34
-		versionCode 10401
-		versionName '1.4.1'
+		versionCode 10402
+		versionName '1.4.2'
 	}
 
+	// امضا در workflow با apksigner انجام می‌شود تا هر سه طرح
+	// v1 و v2 و v3 قطعی و قابل بررسی باشند. پلاگین فقط APK بدون امضا می‌سازد.
 	signingConfigs {
-		release {
-			if (hasKeystore) {
-				storeFile = keystoreFile
-				storeType = 'PKCS12'
-				storePassword = storePass
-				keyAlias = 'siteban'
-				keyPassword = storePass
-
-				// اندروید ۱۱ و بالاتر APK بدون امضای v2 را رد می‌کند
-				// و روی صفحه «در حال نصب» گیر می‌کند.
-				enableV1Signing true
-				enableV2Signing true
-				enableV3Signing true
-				enableV4Signing false
-			}
-		}
 	}
+
 
 	buildTypes {
 		release {
 			minifyEnabled false
-			if (hasKeystore) {
-				signingConfig = signingConfigs.release
-			}
 		}
 
 		debug {

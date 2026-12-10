@@ -49,16 +49,13 @@ jobs:
           test -f android/keystore/saiteban.p12 || { echo "کلید امضا پیدا نشد"; exit 1; }
           echo "کلید امضا موجود است."
 
-      - name: Build release APK
+      - name: Build unsigned release APK
         id: build
         continue-on-error: true
         working-directory: android
-        env:
-          SB_KEYSTORE_PASS: siteban2024
         run: |
           set -o pipefail
-          gradle --no-daemon --console=plain --stacktrace assembleRelease 2>&1 | tee /tmp/android-build.log
-          echo "exit=${PIPESTATUS[0]}"
+          gradle --no-daemon --console=plain assembleRelease 2>&1 | tee /tmp/android-build.log
 
       - name: Save build log
         if: steps.build.outcome != 'success'
@@ -73,17 +70,41 @@ jobs:
 
       - name: Fail if build failed
         if: steps.build.outcome != 'success'
-        run: exit 1
-
-      - name: Collect APK
         run: |
+          tail -60 /tmp/android-build.log || true
+          exit 1
+
+      - name: Sign APK with v1+v2+v3
+        run: |
+          set -e
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "build-tools: $BUILD_TOOLS"
+
+          UNSIGNED=$(find android/app/build/outputs/apk/release -name '*unsigned*.apk' | head -1)
+          if [ -z "$UNSIGNED" ]; then
+            UNSIGNED=$(find android/app/build/outputs/apk/release -name '*.apk' | head -1)
+          fi
+          echo "unsigned: $UNSIGNED"
+          test -n "$UNSIGNED"
+
           mkdir -p dist
-          APK=$(find android/app/build/outputs/apk/release -name '*.apk' | head -1)
-          test -n "$APK" || { echo "APK ساخته نشد"; exit 1; }
-          cp "$APK" dist/saiteban.apk
+
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks android/keystore/saiteban.p12 \
+            --ks-type PKCS12 \
+            --ks-pass "pass:siteban2024" \
+            --key-pass "pass:siteban2024" \
+            --ks-key-alias siteban \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out dist/saiteban.apk \
+            "$UNSIGNED"
+
+          "$BUILD_TOOLS/apksigner" verify --verbose dist/saiteban.apk | head -20
           ls -lh dist/
 
-      - name: Verify APK signature
+      - name: Verify APK signature schemes
         run: |
           python3 - <<'PY'
           import struct, sys
@@ -95,7 +116,7 @@ jobs:
           cd_off = struct.unpack('<I', data[idx + 16:idx + 20])[0]
           block = data[cd_off + cd_size:idx]
           if b'APK Sig Block 42' not in block:
-              print('APK فقط امضای v1 دارد؛ اندروید ۱۱ آن را نصب نمی‌کند.')
+              print('بلوک امضای v2/v3 نیست؛ اندروید ۱۱ نصب نمی‌کند.')
               sys.exit(1)
           print('امضای v2/v3 موجود است:', len(block), 'بایت')
           PY
