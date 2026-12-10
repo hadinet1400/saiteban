@@ -123,27 +123,34 @@ final class BioPrompt {
 	/**
 	 * پیام فارسی برای کد خطای سیستم.
 	 *
+	 * کدها عددی نوشته شده‌اند چون بعضی از آن‌ها در نسخه‌های مختلف SDK
+	 * با نام‌های متفاوت یا بدون نام هستند و در زمان کامپایل خطا می‌دهند.
+	 *   1  = حسگر در دسترس نیست
+	 *   7  = قفل موقت به‌خاطر تلاش زیاد
+	 *   9  = قفل دائمی
+	 *   10 = کاربر لغو کرد
+	 *   11 = چیزی ثبت نشده (اثر انگشت/چهره)
+	 *   12 = حسگر روی دستگاه نیست
+	 *
 	 * @param code    کد.
 	 * @param message پیام سیستم.
 	 * @return متن.
 	 */
 	private static String describe(int code, CharSequence message) {
 		switch (code) {
-			case BiometricPrompt.BIOMETRIC_ERROR_HW_UNAVAILABLE:
-				return "حسگر اثر انگشت فعلاً در دسترس نیست.";
-			case BiometricPrompt.BIOMETRIC_ERROR_NONE_ENROLLED:
-				return "اثر انگشت یا چهره روی گوشی ثبت نشده است.";
-			case BiometricPrompt.BIOMETRIC_ERROR_NO_HARDWARE:
-				return "این گوشی حسگر اثر انگشت ندارد.";
-			case BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED:
+			case 1:
+				return "حسگر اثر انگشت فعلاً در دسترس نیست؛ کمی بعد امتحان کنید.";
+			case 7:
+				return "به‌خاطر تلاش‌های زیاد، اثر انگشت موقتاً قفل شده است. با رمز وارد شوید.";
+			case 9:
+				return "اثر انگشت قفل شده است؛ با رمز گوشی وارد شوید.";
+			case 10:
 				return "لغو شد.";
-			case BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT:
-				return "به‌خاطر تلاش‌های زیاد، اثر انگشت موقتاً قفل شده است.";
+			case 11:
+				return "اثر انگشت یا چهره روی گوشی ثبت نشده است.";
+			case 12:
+				return "این گوشی حسگر اثر انگشت ندارد.";
 			default:
-				if (Build.VERSION.SDK_INT >= 29 && code == BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT_PERMANENT) {
-					return "اثر انگشت قفل شده است؛ با رمز گوشی وارد شوید.";
-				}
-
 				return message != null && message.length() > 0 ? message.toString() : "تأیید انجام نشد.";
 		}
 	}
