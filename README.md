@@ -10,12 +10,12 @@
 
 آخرین نسخه از صفحه Releases:
 
-**[دانلود آخرین نسخه](https://github.com/USER/saiteban/releases/latest)**
+**[دانلود آخرین نسخه](https://github.com/hadinet1400/saiteban/releases/latest)**
 
 لینک مستقیم همیشه‌به‌روز (برای گذاشتن روی سایت):
 
 ```
-https://github.com/USER/saiteban/releases/latest/download/saiteban.zip
+https://github.com/hadinet1400/saiteban/releases/latest/download/saiteban.zip
 ```
 
 > این یک فایل است: **افزونه و اپ با هم**. اپلیکیشن جدای از افزونه بسته‌بندی نمی‌شود؛ بعد از نصب افزونه، اپ از روی دامنه خودتان سرو می‌شود.
@@ -119,6 +119,6 @@ GPL-2.0-or-later — فایل [LICENSE](LICENSE).
 
 **Siteban** is a WordPress plugin that serves a self-hosted installable web app (PWA) for managing your site from a phone. No proxy server: the app runs on your own domain and talks to a signed REST API (`HMAC-SHA256`, single-use nonce, per-device scoped keys).
 
-Download `saiteban.zip` from [Releases](https://github.com/USER/saiteban/releases/latest), install it in WordPress, set permalinks to "Post name", then open `/saiteban/` on your phone and pair with the 8-character code from **Siteban → Connect App**.
+Download `saiteban.zip` from [Releases](https://github.com/hadinet1400/saiteban/releases/latest), install it in WordPress, set permalinks to "Post name", then open `/saiteban/` on your phone and pair with the 8-character code from **Siteban → Connect App**.
 
 Requires WordPress 6.0+, PHP 8.0+, HTTPS. WooCommerce optional.
