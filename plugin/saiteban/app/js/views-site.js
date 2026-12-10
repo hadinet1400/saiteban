@@ -1,0 +1,470 @@
+/* سایت‌بان — افزونه‌ها، قالب‌ها و نمای سایت */
+(function () {
+	'use strict';
+
+	var pluginFilter = { filter: 'all', search: '' };
+
+	/* ---------- افزونه‌ها ---------- */
+
+	App.register('plugins', async function () {
+		if (!App.session || !App.session.modules.plugins) {
+			return { html: UI.empty('🧩', 'بخش افزونه‌ها خاموش است.'), title: 'افزونه‌ها' };
+		}
+
+		var data = await API.get('/plugins', {
+			filter: pluginFilter.filter === 'all' ? '' : pluginFilter.filter,
+			search: pluginFilter.search
+		});
+
+		var filters = [
+			{ slug: 'all', label: 'همه (' + UI.num(data.total) + ')' },
+			{ slug: 'active', label: 'فعال' },
+			{ slug: 'inactive', label: 'غیرفعال' },
+			{ slug: 'updates', label: 'بروزرسانی' }
+		];
+
+		var html =
+			'<div class="seg">' + filters.map(function (item) {
+				return '<button data-pfilter="' + item.slug + '" class="' + (pluginFilter.filter === item.slug ? 'active' : '') + '">' + item.label + '</button>';
+			}).join('') + '</div>' +
+			'<div class="search"><input class="input" id="plugin-search" placeholder="جست‌وجوی افزونه" value="' + UI.esc(pluginFilter.search) + '" /></div>';
+
+		if (!data.items.length) {
+			html += UI.empty('🧩', 'افزونه‌ای پیدا نشد.');
+		} else {
+			html += '<div class="list">' + data.items.map(function (plugin) {
+				var meta = [plugin.version ? 'نسخه ' + plugin.version : '', plugin.author];
+
+				return '<div class="list-item" data-plugin="' + UI.esc(plugin.file) + '">' +
+					'<div class="main">' +
+					'<div class="title">' + UI.esc(plugin.name) + '</div>' +
+					'<div class="meta">' + meta.filter(Boolean).map(function (part) {
+						return '<span>' + UI.esc(part) + '</span>';
+					}).join('') + '</div>' +
+					'</div>' +
+					(plugin.update ? '<span class="pill warn">' + UI.esc(plugin.update) + '</span>' : '') +
+					'<span class="pill ' + (plugin.active ? 'ok' : '') + '">' + (plugin.active ? 'فعال' : 'غیرفعال') + '</span>' +
+					'</div>';
+			}).join('') + '</div>';
+		}
+
+		html +=
+			'<div class="row" style="gap:8px;margin-top:12px">' +
+			'<button class="btn btn-primary" id="plugin-browse" style="flex:1">+ نصب از مخزن</button>' +
+			'<button class="btn" id="plugin-upload" style="flex:1">📦 آپلود zip</button>' +
+			'</div>' +
+			'<input type="file" id="plugin-file" accept=".zip" class="hidden" />';
+
+		return {
+			html: html,
+			title: 'افزونه‌ها',
+			back: true,
+			mount: function (root) {
+				root.querySelectorAll('[data-pfilter]').forEach(function (button) {
+					button.addEventListener('click', function () {
+						pluginFilter.filter = button.getAttribute('data-pfilter');
+						App.go('plugins', true);
+					});
+				});
+
+				var search = root.querySelector('#plugin-search');
+				search.addEventListener('input', UI.debounce(function () {
+					pluginFilter.search = search.value.trim();
+					App.go('plugins', true);
+				}, 500));
+
+				root.querySelectorAll('[data-plugin]').forEach(function (node) {
+					node.addEventListener('click', function () {
+						var file = node.getAttribute('data-plugin');
+						var plugin = data.items.filter(function (row) {
+							return row.file === file;
+						})[0];
+
+						if (plugin) {
+							pluginSheet(plugin);
+						}
+					});
+				});
+
+				root.querySelector('#plugin-browse').addEventListener('click', browsePlugins);
+
+				var input = root.querySelector('#plugin-file');
+				root.querySelector('#plugin-upload').addEventListener('click', function () {
+					input.click();
+				});
+
+				input.addEventListener('change', async function () {
+					if (!input.files.length) {
+						return;
+					}
+					UI.toast('در حال آپلود و نصب…');
+					try {
+						var result = await API.upload('/plugins/upload', input.files[0], {});
+						UI.toast(result.message || 'نصب شد', 'ok');
+						App.go('plugins', true);
+					} catch (error) {
+						UI.toast(error.message, 'err');
+					}
+				});
+			}
+		};
+	});
+
+	function pluginSheet(plugin) {
+		UI.sheet({
+			title: plugin.name,
+			html:
+				'<div class="tiny muted" style="margin-bottom:10px">' + UI.esc(plugin.file) +
+				(plugin.version ? ' • نسخه ' + UI.esc(plugin.version) : '') + '</div>' +
+				(plugin.description ? '<p class="small">' + UI.esc(UI.trim(plugin.description, 400)) + '</p>' : '') +
+				(plugin.update ? '<div class="notice warn">نسخه ' + UI.esc(plugin.update) + ' در دسترس است.</div>' : '') +
+
+				'<div class="stack" style="margin-top:12px">' +
+				(plugin.is_self
+					? '<p class="tiny muted">افزونه سایت‌بان از داخل خودش قابل تغییر نیست.</p>'
+					: (plugin.active
+						? '<button class="btn btn-block" data-deactivate>غیرفعال کردن</button>'
+						: '<button class="btn btn-primary btn-block" data-activate>فعال کردن</button>')) +
+				(!plugin.active && !plugin.is_self ? '<button class="btn btn-danger btn-block" data-delete>حذف افزونه</button>' : '') +
+				'</div>',
+
+			onMount: function (sheet, close) {
+				var actions = {
+					'[data-activate]': function () {
+						return API.post('/plugins/activate', { file: plugin.file }).then(function () {
+							UI.toast('فعال شد', 'ok');
+							close();
+							App.go('plugins', true);
+						});
+					},
+					'[data-deactivate]': function () {
+						return API.post('/plugins/deactivate', { file: plugin.file }).then(function () {
+							UI.toast('غیرفعال شد', 'ok');
+							close();
+							App.go('plugins', true);
+						});
+					}
+				};
+
+				Object.keys(actions).forEach(function (selector) {
+					var button = sheet.querySelector(selector);
+					if (!button) {
+						return;
+					}
+					button.addEventListener('click', function () {
+						button.disabled = true;
+						actions[selector]().catch(function (error) {
+							UI.toast(error.message, 'err');
+							button.disabled = false;
+						});
+					});
+				});
+
+				var del = sheet.querySelector('[data-delete]');
+				if (del) {
+					del.addEventListener('click', function () {
+						close();
+						UI.confirm('افزونه «' + plugin.name + '» برای همیشه حذف شود؟', async function () {
+							try {
+								await API.post('/plugins/delete', { file: plugin.file });
+								UI.toast('حذف شد', 'ok');
+								App.go('plugins', true);
+							} catch (error) {
+								UI.toast(error.message, 'err');
+							}
+						}, 'حذف');
+					});
+				}
+			}
+		});
+	}
+
+	function browsePlugins() {
+		UI.sheet({
+			title: 'نصب افزونه از مخزن وردپرس',
+			html:
+				'<div class="search"><input class="input" id="store-q" placeholder="نام افزونه، مثلاً woocommerce" dir="ltr" /></div>' +
+				'<div id="store-results" class="small muted">حداقل دو حرف تایپ کنید.</div>',
+			onMount: function (sheet) {
+				var input = sheet.querySelector('#store-q');
+				var results = sheet.querySelector('#store-results');
+
+				var run = UI.debounce(async function () {
+					var query = input.value.trim();
+					if (query.length < 2) {
+						results.innerHTML = '<span class="small muted">حداقل دو حرف تایپ کنید.</span>';
+						return;
+					}
+
+					results.innerHTML = UI.loading('در حال جست‌وجو…');
+
+					try {
+						var data = await API.get('/plugins/search', { q: query });
+						var items = data.items || [];
+
+						if (!items.length) {
+							results.innerHTML = '<span class="small muted">نتیجه‌ای نبود.</span>';
+							return;
+						}
+
+						results.innerHTML = items.map(function (item) {
+							return '<div class="list-item" style="border:1px solid var(--line);border-radius:12px;margin-bottom:6px" data-slug="' + UI.esc(item.slug) + '">' +
+								'<div class="main"><div class="title">' + UI.esc(item.name) + '</div>' +
+								'<div class="meta"><span>' + UI.num(item.installs) + ' نصب</span>' +
+								'<span>⭐ ' + UI.num(item.rating) + '/100</span>' +
+								(item.installed ? '<span>نصب‌شده</span>' : '') + '</div></div>' +
+								(item.installed ? '<span class="pill ok">نصب است</span>' : '<button class="btn btn-sm btn-primary" data-install>نصب</button>') +
+								'</div>';
+						}).join('');
+
+						results.querySelectorAll('[data-install]').forEach(function (button) {
+							button.addEventListener('click', async function () {
+								var slug = button.closest('[data-slug]').getAttribute('data-slug');
+								button.disabled = true;
+								button.innerHTML = '<span class="spin"></span>';
+								try {
+									var result = await API.post('/plugins/install', { slug: slug, activate: true });
+									UI.toast(result.message || 'نصب شد', 'ok');
+									button.outerHTML = '<span class="pill ok">نصب شد</span>';
+								} catch (error) {
+									UI.toast(error.message, 'err');
+									button.disabled = false;
+									button.textContent = 'نصب';
+								}
+							});
+						});
+					} catch (error) {
+						results.innerHTML = '<span class="small">' + UI.esc(error.message) + '</span>';
+					}
+				}, 500);
+
+				input.addEventListener('input', run);
+			}
+		});
+	}
+
+	/* ---------- سایت ---------- */
+
+	App.register('site', async function () {
+		if (!App.session || !App.session.modules.site) {
+			return { html: UI.empty('🌐', 'بخش سایت خاموش است.'), title: 'سایت' };
+		}
+
+		var data = await API.get('/site');
+		var counts = data.counts || {};
+		var env = data.env || {};
+		var settings = data.settings || {};
+		var theme = data.theme || {};
+
+		var countItems = [
+			['نوشته', counts.posts],
+			['برگه', counts.pages],
+			['پیش‌نویس', counts.drafts],
+			['رسانه', counts.media],
+			['کاربر', counts.users],
+			['دیدگاه', counts.comments]
+		];
+
+		if (counts.products !== undefined) {
+			countItems.splice(1, 0, ['محصول', counts.products]);
+		}
+
+		var html =
+			'<div class="card">' +
+			'<div class="row" style="gap:12px">' +
+			(theme.screenshot ? '<img src="' + UI.esc(theme.screenshot) + '" alt="" style="width:70px;height:70px;border-radius:14px;object-fit:cover" />' : '') +
+			'<div style="flex:1;min-width:0">' +
+			'<div style="font-weight:700">' + UI.esc(data.site.name) + '</div>' +
+			'<div class="tiny muted">' + UI.esc(data.site.url) + '</div>' +
+			'<div class="tiny muted">قالب: ' + UI.esc(theme.name) + ' ' + UI.esc(theme.version) + (theme.parent ? ' — فرزند ' + UI.esc(theme.parent) : '') + '</div>' +
+			'</div>' +
+			'</div>' +
+			'</div>' +
+
+			'<div class="card">' +
+			'<div class="card-title">محتوای سایت</div>' +
+			'<div class="metric-grid">' + countItems.map(function (item) {
+				return '<div class="metric"><span class="label">' + item[0] + '</span><div class="value">' + UI.num(item[1] || 0) + '</div></div>';
+			}).join('') + '</div>' +
+			'</div>' +
+
+			'<div class="card">' +
+			'<div class="card-title">محیط اجرا</div>' +
+			'<div class="row-between small"><span class="muted">وردپرس</span><span>' + UI.esc(env.wp) + '</span></div>' +
+			'<div class="row-between small"><span class="muted">PHP</span><span>' + UI.esc(env.php) + '</span></div>' +
+			'<div class="row-between small"><span class="muted">حافظه / حداکثر آپلود</span><span>' + UI.esc(env.memory || '—') + ' / ' + UI.esc(env.upload_max || '—') + '</span></div>' +
+			'<div class="row-between small"><span class="muted">HTTPS</span><span class="pill ' + (env.https ? 'ok' : 'danger') + '">' + (env.https ? 'فعال' : 'غیرفعال') + '</span></div>' +
+			'<div class="row-between small"><span class="muted">چندسایتی</span><span>' + (env.multisite ? 'بله' : 'خیر') + '</span></div>' +
+			'<div class="row-between small"><span class="muted">سرور</span><span class="tiny">' + UI.esc(env.server || '—') + '</span></div>' +
+			'</div>' +
+
+			'<div class="card">' +
+			'<div class="card-title">قالب‌ها<span class="link" data-goto="themes">مدیریت</span></div>' +
+			'<div class="small">' + UI.esc(theme.name) + ' ' + UI.esc(theme.version) + '</div>' +
+			'<div class="tiny muted">' + UI.esc(theme.author || '') + (theme.updates ? ' • ' + UI.num(theme.updates) + ' بروزرسانی' : '') + '</div>' +
+			'</div>' +
+
+			'<div class="card">' +
+			'<div class="card-title">تنظیمات عمومی</div>' +
+			'<div class="field"><label>عنوان سایت</label><input class="input" id="site-title" value="' + UI.esc(settings.title) + '"' + (settings.can_edit ? '' : ' disabled') + ' /></div>' +
+			'<div class="field"><label>توضیح کوتاه</label><input class="input" id="site-tagline" value="' + UI.esc(settings.tagline) + '"' + (settings.can_edit ? '' : ' disabled') + ' /></div>' +
+			'<div class="row-between small"><span class="muted">منطقه زمانی</span><span>' + UI.esc(settings.timezone) + '</span></div>' +
+			'<div class="row-between small"><span class="muted">ساختار پیوند</span><span class="tiny">' + UI.esc(settings.permalink || 'ساده') + '</span></div>' +
+			'<div class="row-between small"><span class="muted">ثبت‌نام کاربر</span><span>' + (settings.users_can_register ? 'باز' : 'بسته') + '</span></div>' +
+			(settings.can_edit ? '<button class="btn btn-primary btn-block" id="save-site" style="margin-top:10px">ذخیره تنظیمات</button>' : '') +
+			'</div>' +
+
+			'<div class="card">' +
+			'<div class="card-title">لاگ خطا<span class="link" data-goto="logs">مشاهده</span></div>' +
+			'<div class="tiny muted">' + (env.has_debug_log ? 'فایل debug.log موجود است.' : 'فایلی ثبت نشده؛ WP_DEBUG_LOG خاموش است.') + '</div>' +
+			'</div>';
+
+		return {
+			html: html,
+			title: 'سایت',
+			back: true,
+			mount: function (root) {
+				root.querySelectorAll('[data-goto]').forEach(function (node) {
+					node.addEventListener('click', function () {
+						App.go(node.getAttribute('data-goto'));
+					});
+				});
+
+				var save = root.querySelector('#save-site');
+				if (save) {
+					save.addEventListener('click', async function () {
+						save.disabled = true;
+						try {
+							var result = await API.put('/site/settings', {
+								title: root.querySelector('#site-title').value,
+								tagline: root.querySelector('#site-tagline').value
+							});
+							UI.toast(result.message || 'ذخیره شد', 'ok');
+							App.session = null;
+							App.go('site', true);
+						} catch (error) {
+							UI.toast(error.message, 'err');
+						} finally {
+							save.disabled = false;
+						}
+					});
+				}
+			}
+		};
+	});
+
+	/* ---------- قالب‌ها ---------- */
+
+	App.register('themes', async function () {
+		if (!App.session || !App.session.modules.site) {
+			return { html: UI.empty('🎨', 'بخش سایت خاموش است.'), title: 'قالب‌ها' };
+		}
+
+		var data = await API.get('/site/themes');
+		var items = data.items || [];
+
+		var html = '<div class="list">' + items.map(function (theme) {
+			return '<div class="list-item" data-theme="' + UI.esc(theme.stylesheet) + '">' +
+				(theme.screenshot ? '<img class="thumb" src="' + UI.esc(theme.screenshot) + '" alt="" loading="lazy" />' : '') +
+				'<div class="main">' +
+				'<div class="title">' + UI.esc(theme.name) + '</div>' +
+				'<div class="meta"><span>' + UI.esc(theme.version) + '</span><span>' + UI.esc(theme.author) + '</span></div>' +
+				'</div>' +
+				(theme.update ? '<span class="pill warn">' + UI.esc(theme.update) + '</span>' : '') +
+				(theme.active ? '<span class="pill ok">فعال</span>' : '<span class="pill">' + 'غیرفعال' + '</span>') +
+				'</div>';
+		}).join('') + '</div>';
+
+		return {
+			html: html,
+			title: 'قالب‌ها',
+			back: true,
+			mount: function (root) {
+				root.querySelectorAll('[data-theme]').forEach(function (node) {
+					node.addEventListener('click', function () {
+						var stylesheet = node.getAttribute('data-theme');
+						var theme = items.filter(function (row) {
+							return row.stylesheet === stylesheet;
+						})[0];
+
+						if (!theme || theme.active) {
+							return;
+						}
+
+						UI.confirm('قالب «' + theme.name + '» فعال شود؟ ظاهر سایت تغییر می‌کند.', async function () {
+							try {
+								await API.post('/site/themes/activate', { stylesheet: stylesheet });
+								UI.toast('قالب فعال شد', 'ok');
+								App.session = null;
+								App.go('themes', true);
+							} catch (error) {
+								UI.toast(error.message, 'err');
+							}
+						}, 'فعال‌سازی');
+					});
+				});
+			}
+		};
+	});
+
+	/* ---------- لاگ خطا ---------- */
+
+	App.register('logs', async function () {
+		if (!App.session || !App.session.modules.site) {
+			return { html: UI.empty('🪵', 'بخش سایت خاموش است.'), title: 'لاگ خطا' };
+		}
+
+		var data = await API.get('/site/logs', { lines: 150 });
+
+		if (!data.available) {
+			return {
+				html: '<div class="card"><p class="small">' + UI.esc(data.message) + '</p></div>',
+				title: 'لاگ خطا',
+				back: true
+			};
+		}
+
+		var lines = data.lines || [];
+
+		var html =
+			'<div class="card">' +
+			'<div class="row-between small">' +
+			'<span class="muted">' + UI.bytes(data.size) + ' • ' + UI.relative(data.modified) + '</span>' +
+			'<button class="btn btn-sm" id="refresh-logs">تازه‌سازی</button>' +
+			'</div>' +
+			(data.truncated ? '<p class="tiny muted" style="margin-top:6px">فقط انتهای فایل نمایش داده می‌شود.</p>' : '') +
+			'</div>' +
+
+			(lines.length
+				? '<div class="card" style="padding:0;overflow:hidden">' + lines.map(function (line) {
+					var color = line.level === 'error' ? 'var(--danger)' : (line.level === 'warn' ? 'var(--warn)' : 'var(--muted)');
+					return '<div style="padding:8px 12px;border-bottom:1px solid var(--line);font-family:Consolas,monospace;font-size:11px;direction:ltr;text-align:left;color:' + color + ';word-break:break-word">' + UI.esc(line.text) + '</div>';
+				}).join('') + '</div>'
+				: UI.empty('✅', 'لاگ خالی است.')) +
+
+			'<button class="btn btn-danger btn-block" id="clear-logs" style="margin-top:12px">خالی کردن لاگ</button>';
+
+		return {
+			html: html,
+			title: 'لاگ خطا',
+			back: true,
+			mount: function (root) {
+				root.querySelector('#refresh-logs').addEventListener('click', function () {
+					App.go('logs', true);
+				});
+
+				root.querySelector('#clear-logs').addEventListener('click', function () {
+					UI.confirm('کل فایل لاگ خالی شود؟', async function () {
+						try {
+							await API.post('/site/logs/clear', {});
+							UI.toast('لاگ خالی شد', 'ok');
+							App.go('logs', true);
+						} catch (error) {
+							UI.toast(error.message, 'err');
+						}
+					}, 'خالی کردن');
+				});
+			}
+		};
+	});
+})();

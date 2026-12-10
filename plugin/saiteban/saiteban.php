@@ -3,7 +3,7 @@
  * Plugin Name: سایت‌بان | Siteban
  * Plugin URI:  https://zhaket.com/
  * Description: مدیریت سایت وردپرس از گوشی؛ اپلیکیشن وب نصب‌شدنی (PWA) با اتصال امن و بدون سرور واسط. مدیریت محتوا، ووکامرس، دیدگاه‌ها، کاربران، بروزرسانی‌ها و سلامت سایت.
- * Version:     1.0.0
+ * Version:     1.1.0
  * Requires at least: 6.0
  * Requires PHP: 8.0
  * Author:      Siteban
@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'SAITEBAN_VERSION', '1.0.0' );
+define( 'SAITEBAN_VERSION', '1.1.0' );
 define( 'SAITEBAN_FILE', __FILE__ );
 define( 'SAITEBAN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SAITEBAN_URL', plugin_dir_url( __FILE__ ) );
@@ -51,6 +51,8 @@ require_once SAITEBAN_DIR . 'includes/controllers/class-sb-comments.php';
 require_once SAITEBAN_DIR . 'includes/controllers/class-sb-health.php';
 require_once SAITEBAN_DIR . 'includes/controllers/class-sb-users.php';
 require_once SAITEBAN_DIR . 'includes/controllers/class-sb-woo.php';
+require_once SAITEBAN_DIR . 'includes/controllers/class-sb-plugins.php';
+require_once SAITEBAN_DIR . 'includes/controllers/class-sb-site.php';
 require_once SAITEBAN_DIR . 'includes/controllers/class-sb-feed.php';
 require_once SAITEBAN_DIR . 'includes/controllers/class-sb-config.php';
 require_once SAITEBAN_DIR . 'admin/class-sb-admin.php';

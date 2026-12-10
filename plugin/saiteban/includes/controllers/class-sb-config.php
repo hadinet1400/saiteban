@@ -53,6 +53,10 @@ class SB_Config {
 				array( 'slug' => 'disk_low', 'label' => 'کمبود فضای هاست' ),
 				array( 'slug' => 'all', 'label' => 'همه رویدادها' ),
 			),
+			'license_toggle' => array(
+				'demo'     => ! empty( SB_Settings::get( 'license' )['demo'] ),
+				'enforced' => ! empty( SB_Settings::get( 'license' )['enforced'] ),
+			),
 		);
 
 		return rest_ensure_response( $payload );
@@ -70,7 +74,7 @@ class SB_Config {
 		$modules = $request->get_param( 'modules' );
 		if ( is_array( $modules ) ) {
 			$clean = array();
-			foreach ( array( 'content', 'media', 'comments', 'health', 'users', 'woo' ) as $key ) {
+			foreach ( array( 'content', 'media', 'comments', 'health', 'users', 'woo', 'plugins', 'site' ) as $key ) {
 				$clean[ $key ] = ! empty( $modules[ $key ] ) ? 1 : 0;
 			}
 			$update['modules'] = $clean;
@@ -135,6 +139,14 @@ class SB_Config {
 
 		if ( $request->has_param( 'max_upload_mb' ) ) {
 			$update['max_upload_mb'] = max( 1, min( 128, (int) $request->get_param( 'max_upload_mb' ) ) );
+		}
+
+		if ( $request->has_param( 'license_demo' ) ) {
+			SB_License::set_demo( filter_var( $request->get_param( 'license_demo' ), FILTER_VALIDATE_BOOLEAN ) );
+		}
+
+		if ( $request->has_param( 'license_enforced' ) ) {
+			SB_License::set_enforced( filter_var( $request->get_param( 'license_enforced' ), FILTER_VALIDATE_BOOLEAN ) );
 		}
 
 		if ( $update ) {

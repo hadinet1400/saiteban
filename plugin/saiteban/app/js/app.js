@@ -431,6 +431,12 @@
 			html += '<div class="notice">' + UI.num(data.session.counts.notifications_unread) + ' اعلان خوانده‌نشده دارید.</div>';
 		}
 
+		if (data.session.license && data.session.license.demo) {
+			html += '<div class="notice">حالت نمایشی فعال است؛ محدودیت لایسنس اعمال نمی‌شود.</div>';
+		} else if (data.session.license && data.session.license.blocking) {
+			html += '<div class="notice warn">لایسنس معتبر نیست: فقط مشاهده فعال است. برای تغییر سایت، لایسنس را از تنظیمات فعال или حالت نمایشی را روشن کنید.</div>';
+		}
+
 		/* فروش */
 		if (woo) {
 			var today = Number(woo.revenue.today || 0);

@@ -24,6 +24,8 @@ $module_labels = array(
 	'health'   => array( 'سلامت و امنیت', 'بروزرسانی، کش، گزارش فعالیت و مدیریت IP' ),
 	'users'    => array( 'کاربران', 'ساخت کاربر، نقش‌ها و بازنشانی رمز' ),
 	'woo'      => array( 'ووکامرس', 'سفارش‌ها، محصولات و گزارش فروش' ),
+	'plugins'  => array( 'افزونه‌ها', 'نصب، فعال/غیرفعال و حذف افزونه‌های سایت' ),
+	'site'     => array( 'سایت و قالب', 'نمای کلی، تغییر قالب، تنظیمات عمومی و لاگ خطا' ),
 );
 ?>
 <div class="wrap sb-wrap">
@@ -217,6 +219,32 @@ $module_labels = array(
 			<input type="hidden" name="action" value="saiteban_action" />
 			<input type="hidden" name="task" value="test_telegram" />
 			<button type="submit" class="button">ارسال پیام آزمایشی</button>
+		</form>
+	</div>
+
+	<div class="sb-card">
+		<h2>حالت لایسنس و تست</h2>
+		<p class="sb-muted">
+			تا زمانی که «سخت‌گیری» روشن نباشد، افزونه بدون هیچ محدودیتی کار می‌کند؛ برای تست و تحویل
+			به کارشناس ژاکت، فقط «حالت نمایشی» را روشن بگذارید.
+		</p>
+
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+			<?php wp_nonce_field( 'saiteban_action' ); ?>
+			<input type="hidden" name="action" value="saiteban_action" />
+			<input type="hidden" name="task" value="license_mode" />
+
+			<label class="sb-check sb-check--inline">
+				<input type="checkbox" name="license_demo" value="1" <?php checked( ! empty( $license['demo'] ) ); ?> />
+				<span><strong>حالت نمایشی / آزمایشی</strong><em>لایسنس بررسی نمی‌شود؛ همه امکانات باز است.</em></span>
+			</label>
+
+			<label class="sb-check sb-check--inline">
+				<input type="checkbox" name="license_enforced" value="1" <?php checked( ! empty( $license['enforced'] ) ); ?> />
+				<span><strong>سخت‌گیری لایسنس در فروش</strong><em>اگر لایسنس معتبر نباشد، فقط مشاهده ممکن است.</em></span>
+			</label>
+
+			<button type="submit" class="button button-primary">ذخیره حالت</button>
 		</form>
 	</div>
 </div>

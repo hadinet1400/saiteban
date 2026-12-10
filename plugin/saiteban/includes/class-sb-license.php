@@ -48,11 +48,19 @@ class SB_License {
 			'plan'               => $saved['plan'] ?? '',
 			'last_check'         => (int) ( $saved['last_check'] ?? 0 ),
 			'valid'              => self::is_valid(),
+			'demo'               => ! empty( $saved['demo'] ),
+			'enforced'           => ! empty( $saved['enforced'] ),
+			'blocking'           => self::is_blocking(),
 		);
 
-		if ( ! $state['has_key'] ) {
-			$state['status']  = $token ? 'inactive' : 'unlicensed';
-			$state['message'] = $token ? 'کد لایسنس وارد نشده است.' : 'نسخه بدون لایسنس (حالت توسعه).';
+		if ( ! $token ) {
+			$state['status']  = 'unlicensed';
+			$state['message'] = 'نسخه بدون توکن محصول (حالت توسعه)؛ همه امکانات آزاد است.';
+		} elseif ( $state['demo'] ) {
+			$state['message'] = $state['has_key'] ? ( $state['message'] ?: 'حالت نمایشی فعال است.' ) : 'حالت نمایشی/آزمایشی فعال است؛ لایسنس لازم نیست.';
+		} elseif ( ! $state['has_key'] ) {
+			$state['status']  = 'inactive';
+			$state['message'] = 'کد لایسنس وارد نشده است.';
 		}
 
 		return $state;
@@ -75,6 +83,63 @@ class SB_License {
 		}
 
 		return 'valid' === ( $saved['status'] ?? '' );
+	}
+
+	/**
+	 * آیا لایسنس مانع عملیات نوشتن می‌شود؟
+	 * فقط وقتی توکن محصول تنظیم شده، سخت‌گیری روشن باشد، حالت نمایشی خاموش
+	 * و لایسنس معتبر نباشد.
+	 *
+	 * @return bool
+	 */
+	public static function is_blocking() {
+		if ( ! self::product_token() ) {
+			return false;
+		}
+
+		$saved = SB_Settings::get( 'license', array() );
+
+		if ( ! empty( $saved['demo'] ) ) {
+			return false;
+		}
+
+		if ( empty( $saved['enforced'] ) ) {
+			return false;
+		}
+
+		return 'valid' !== ( $saved['status'] ?? '' );
+	}
+
+	/**
+	 * تنظیم حالت نمایشی.
+	 *
+	 * @param bool $enabled فعال یا غیرفعال.
+	 * @return array
+	 */
+	public static function set_demo( $enabled ) {
+		$saved = SB_Settings::get( 'license', array() );
+
+		$saved['demo'] = $enabled ? 1 : 0;
+
+		SB_Settings::set( array( 'license' => $saved ) );
+
+		return self::status();
+	}
+
+	/**
+	 * تنظیم سخت‌گیری لایسنس.
+	 *
+	 * @param bool $enabled فعال یا غیرفعال.
+	 * @return array
+	 */
+	public static function set_enforced( $enabled ) {
+		$saved = SB_Settings::get( 'license', array() );
+
+		$saved['enforced'] = $enabled ? 1 : 0;
+
+		SB_Settings::set( array( 'license' => $saved ) );
+
+		return self::status();
 	}
 
 	/**
@@ -118,6 +183,8 @@ class SB_License {
 		$response = self::request( 'install-license', array( 'product_token' => $product, 'token' => $license_key ) );
 		$status   = self::interpret( $response );
 
+		$saved = SB_Settings::get( 'license', array() );
+
 		SB_Settings::set(
 			array(
 				'license' => array(
@@ -126,6 +193,8 @@ class SB_License {
 					'message'    => $status['message'],
 					'plan'       => $status['plan'],
 					'last_check' => time(),
+					'demo'       => ! empty( $saved['demo'] ) ? 1 : 0,
+					'enforced'   => ! empty( $saved['enforced'] ) ? 1 : 0,
 				),
 			)
 		);
@@ -162,6 +231,8 @@ class SB_License {
 					'message'    => $status['message'],
 					'plan'       => $status['plan'],
 					'last_check' => time(),
+					'demo'       => ! empty( $saved['demo'] ) ? 1 : 0,
+					'enforced'   => ! empty( $saved['enforced'] ) ? 1 : 0,
 				),
 			)
 		);

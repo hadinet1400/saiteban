@@ -26,6 +26,12 @@
 		if (modules.users) {
 			links.push({ path: 'users', icon: '👥', title: 'کاربران', sub: 'نقش‌ها و رمز عبور' });
 		}
+		if (modules.plugins) {
+			links.push({ path: 'plugins', icon: '🧩', title: 'افزونه‌ها', sub: 'نصب، فعال/غیرفعال و حذف' });
+		}
+		if (modules.site) {
+			links.push({ path: 'site', icon: '🌐', title: 'سایت و قالب', sub: 'نمای کلی، قالب، تنظیمات، لاگ' });
+		}
 
 		links.push({ path: 'settings', icon: '⚙️', title: 'تنظیمات اپ', sub: 'بخش‌ها، تلگرام، لایسنس' });
 
@@ -494,7 +500,9 @@
 			comments: 'دیدگاه‌ها',
 			health: 'سلامت و امنیت',
 			users: 'کاربران',
-			woo: 'ووکامرس'
+			woo: 'ووکامرس',
+			plugins: 'افزونه‌ها',
+			site: 'سایت و قالب'
 		};
 
 		var events = config.events || [];
@@ -541,11 +549,12 @@
 
 			'<div class="card">' +
 			'<div class="card-title">لایسنس</div>' +
-			(config.license.product_configured
+			((config.license.product_configured
 				? '<div class="small">وضعیت: <strong class="' + (config.license.valid ? 'pill ok' : 'pill danger') + '">' + (config.license.valid ? 'فعال' : 'غیرفعال') + '</strong></div>' +
 					'<div class="field" style="margin-top:10px"><label>کد لایسنس</label><input class="input" id="license-key" dir="ltr" placeholder="' + UI.esc(config.license.key || '') + '" /></div>' +
 					'<button class="btn btn-block" id="license-save">فعال‌سازی</button>'
 				: '<p class="small muted">این نسخه بدون لایسنس اجرا می‌شود.</p>') +
+				(canAdmin ? '<label class="row-between small" style="padding:8px 0;margin-top:8px"><span>حالت نمایشی (تست بدون لایسنس)</span><input type="checkbox" id="license-demo"' + (config.license.demo ? ' checked' : '') + ' /></label>' : '')) +
 			'</div>' +
 
 			(canAdmin ? '<button class="btn btn-primary btn-block" id="save-config">ذخیره تنظیمات</button>' : '<p class="tiny muted">برای تغییر تنظیمات، اتصال با دسترسی مدیر لازم است.</p>');
@@ -577,8 +586,11 @@
 						button.innerHTML = '<span class="spin"></span> ذخیره…';
 
 						try {
+							var demoEl = root.querySelector('#license-demo');
+
 							await API.put('/config', {
 								modules: modules,
+								license_demo: demoEl ? demoEl.checked : undefined,
 								telegram: {
 									enabled: root.querySelector('#tg-enabled').checked,
 									token: root.querySelector('#tg-token').value.trim(),

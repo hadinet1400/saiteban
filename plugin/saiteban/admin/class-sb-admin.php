@@ -207,6 +207,17 @@ class SB_Admin {
 				$redirect = admin_url( 'admin.php?page=' . self::SLUG_SETTINGS );
 				break;
 
+			case 'license_mode':
+				$demo     = isset( $_POST['license_demo'] ) ? 1 : 0;
+				$enforced = isset( $_POST['license_enforced'] ) ? 1 : 0;
+
+				SB_License::set_demo( (bool) $demo );
+				SB_License::set_enforced( (bool) $enforced );
+
+				self::flash( 'حالت لایسنس ذخیره شد.' );
+				$redirect = admin_url( 'admin.php?page=' . self::SLUG_SETTINGS );
+				break;
+
 			case 'activate_license':
 				$key    = isset( $_POST['license_key'] ) ? sanitize_text_field( wp_unslash( $_POST['license_key'] ) ) : '';
 				$result = SB_License::activate( $key );
@@ -226,7 +237,7 @@ class SB_Admin {
 		$current = SB_Settings::all();
 
 		$modules = array();
-		foreach ( array( 'content', 'media', 'comments', 'health', 'users', 'woo' ) as $key ) {
+		foreach ( array( 'content', 'media', 'comments', 'health', 'users', 'woo', 'plugins', 'site' ) as $key ) {
 			$modules[ $key ] = isset( $_POST['modules'][ $key ] ) ? 1 : 0;
 		}
 

@@ -96,6 +96,24 @@ class SB_REST {
 			array( 'POST', '/woo/products/(?P<id>\d+)/stock', array( 'SB_Woo', 'product_stock' ), 'write', 'woo' ),
 			array( 'POST', '/woo/products/(?P<id>\d+)/price', array( 'SB_Woo', 'product_price' ), 'write', 'woo' ),
 
+			// افزونه‌ها.
+			array( 'GET', '/plugins', array( 'SB_Plugins', 'index' ), 'admin', 'plugins' ),
+			array( 'POST', '/plugins/activate', array( 'SB_Plugins', 'activate' ), 'admin', 'plugins' ),
+			array( 'POST', '/plugins/deactivate', array( 'SB_Plugins', 'deactivate' ), 'admin', 'plugins' ),
+			array( 'POST', '/plugins/delete', array( 'SB_Plugins', 'destroy' ), 'admin', 'plugins' ),
+			array( 'GET', '/plugins/search', array( 'SB_Plugins', 'search' ), 'admin', 'plugins' ),
+			array( 'POST', '/plugins/install', array( 'SB_Plugins', 'install' ), 'admin', 'plugins' ),
+			array( 'POST', '/plugins/upload', array( 'SB_Plugins', 'upload' ), 'admin', 'plugins' ),
+
+			// سایت، قالب و تنظیمات عمومی.
+			array( 'GET', '/site', array( 'SB_Site', 'overview' ), 'read', 'site' ),
+			array( 'GET', '/site/themes', array( 'SB_Site', 'themes' ), 'admin', 'site' ),
+			array( 'POST', '/site/themes/activate', array( 'SB_Site', 'activate_theme' ), 'admin', 'site' ),
+			array( 'GET', '/site/settings', array( 'SB_Site', 'settings' ), 'admin', 'site' ),
+			array( 'PUT', '/site/settings', array( 'SB_Site', 'save_settings' ), 'admin', 'site' ),
+			array( 'GET', '/site/logs', array( 'SB_Site', 'logs' ), 'admin', 'site' ),
+			array( 'POST', '/site/logs/clear', array( 'SB_Site', 'clear_logs' ), 'admin', 'site' ),
+
 			// اعلان‌ها و تنظیمات.
 			array( 'GET', '/notifications', array( 'SB_Feed', 'index' ), 'read' ),
 			array( 'POST', '/notifications/read', array( 'SB_Feed', 'mark_read' ), 'read' ),
@@ -153,6 +171,15 @@ class SB_REST {
 
 			if ( '' !== $module && ! SB_Settings::module_enabled( $module ) ) {
 				return SB_Auth::error( 'sb_module_disabled', 'این بخش در تنظیمات افزونه غیرفعال است.', 403 );
+			}
+
+			// لایسنس: فقط وقتی سخت‌گیری روشن است و حالت نمایشی خاموش.
+			// مسیرهای لایسنس، تنظیمات و دستگاه‌ها همیشه باز می‌مانند تا راه رهایی وجود داشته باشد.
+			$route = (string) $request->get_route();
+			$exempt = ( false !== strpos( $route, '/license/' ) || false !== strpos( $route, '/config' ) || false !== strpos( $route, '/devices' ) );
+
+			if ( 'read' !== $scope && ! $exempt && SB_License::is_blocking() ) {
+				return SB_Auth::error( 'sb_license_required', 'برای تغییر سایت، لایسنس را فعال کنید یا حالت نمایشی را روشن بگذارید.', 402 );
 			}
 
 			SB_Activity::set_device( $device );
@@ -296,7 +323,7 @@ class SB_REST {
 	 */
 	public static function active_modules() {
 		$out = array();
-		foreach ( array( 'content', 'media', 'comments', 'health', 'users', 'woo' ) as $module ) {
+		foreach ( array( 'content', 'media', 'comments', 'health', 'users', 'woo', 'plugins', 'site' ) as $module ) {
 			$out[ $module ] = SB_Settings::module_enabled( $module );
 		}
 		return $out;

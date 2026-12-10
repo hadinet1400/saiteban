@@ -1,0 +1,341 @@
+<?php
+/**
+ * نمای کلی سایت، قالب‌ها، تنظیمات عمومی و لاگ خطا.
+ *
+ * @package Siteban
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * کنترلر سایت.
+ */
+class SB_Site {
+
+	/**
+	 * نمای کلی سایت.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response
+	 */
+	public static function overview( $request ) {
+		global $wpdb;
+
+		$counts = array(
+			'posts'    => (int) wp_count_posts( 'post' )->publish,
+			'pages'    => (int) wp_count_posts( 'page' )->publish,
+			'drafts'   => (int) wp_count_posts( 'post' )->draft + (int) wp_count_posts( 'page' )->draft,
+			'media'    => (int) $wpdb->get_var( "SELECT COUNT(ID) FROM {$wpdb->posts} WHERE post_type = 'attachment'" ),
+			'users'    => (int) count_users()['total_users'],
+			'comments' => (int) wp_count_comments()->approved,
+		);
+
+		if ( class_exists( 'WooCommerce' ) ) {
+			$counts['products'] = (int) $wpdb->get_var( "SELECT COUNT(ID) FROM {$wpdb->posts} WHERE post_type = 'product' AND post_status = 'publish'" );
+		}
+
+		$theme     = wp_get_theme();
+		$parent    = $theme->parent();
+		$uploads   = wp_upload_dir();
+		$debug_log = WP_CONTENT_DIR . '/debug.log';
+		$is_admin  = current_user_can( 'manage_options' );
+
+		return rest_ensure_response(
+			array(
+				'site'      => SB_REST::site_info(),
+				'counts'    => $counts,
+				'theme'     => array(
+					'name'    => $theme->get( 'Name' ),
+					'version' => $theme->get( 'Version' ),
+					'author'  => wp_strip_all_tags( $theme->get( 'Author' ) ),
+					'stylesheet' => get_stylesheet(),
+					'template'   => get_template(),
+					'parent'     => $parent ? $parent->get( 'Name' ) : '',
+					'screenshot' => $theme->get_screenshot(),
+					'updates'    => self::theme_updates(),
+				),
+				'env'       => array(
+					'wp'         => get_bloginfo( 'version' ),
+					'php'        => PHP_VERSION,
+					'memory'     => ini_get( 'memory_limit' ),
+					'upload_max' => ini_get( 'upload_max_filesize' ),
+					'post_max'   => ini_get( 'post_max_size' ),
+					'max_exec'   => ini_get( 'max_execution_time' ),
+					'server'     => isset( $_SERVER['SERVER_SOFTWARE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['SERVER_SOFTWARE'] ) ) : '',
+					'https'      => is_ssl(),
+					'multisite'  => is_multisite(),
+					// مسیرهای سرور و فایل لاگ فقط برای مدیر.
+					'uploads_dir'=> $is_admin ? $uploads['basedir'] : '',
+					'debug_log'  => $is_admin && file_exists( $debug_log ) && is_readable( $debug_log ) ? $debug_log : '',
+					'has_debug_log' => file_exists( $debug_log ) && is_readable( $debug_log ),
+				),
+				'settings'  => self::settings_data(),
+			)
+		);
+	}
+
+	/**
+	 * لیست قالب‌های نصب‌شده.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response
+	 */
+	public static function themes( $request ) {
+		$themes   = wp_get_themes();
+		$active   = get_stylesheet();
+		$updates  = get_site_transient( 'update_themes' );
+		$response = ( $updates && ! empty( $updates->response ) ) ? $updates->response : array();
+
+		$items = array();
+
+		foreach ( $themes as $stylesheet => $theme ) {
+			$parent = $theme->parent();
+
+			$items[] = array(
+				'stylesheet'  => $stylesheet,
+				'name'        => $theme->get( 'Name' ),
+				'version'     => $theme->get( 'Version' ),
+				'author'      => wp_strip_all_tags( $theme->get( 'Author' ) ),
+				'description' => wp_strip_all_tags( $theme->get( 'Description' ) ),
+				'screenshot'  => $theme->get_screenshot(),
+				'active'      => $stylesheet === $active,
+				'parent'      => $parent ? $parent->get( 'Name' ) : '',
+				'update'      => isset( $response[ $stylesheet ]['new_version'] ) ? (string) $response[ $stylesheet ]['new_version'] : '',
+			);
+		}
+
+		usort(
+			$items,
+			static function ( $a, $b ) {
+				if ( $a['active'] === $b['active'] ) {
+					return strcasecmp( $a['name'], $b['name'] );
+				}
+				return $a['active'] ? -1 : 1;
+			}
+		);
+
+		return rest_ensure_response(
+			array(
+				'items' => $items,
+				'can_switch' => current_user_can( 'switch_themes' ),
+			)
+		);
+	}
+
+	/**
+	 * فعال‌سازی قالب.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function activate_theme( $request ) {
+		if ( ! current_user_can( 'switch_themes' ) ) {
+			return SB_Auth::error( 'sb_forbidden', 'اجازه تغییر قالب را ندارید.', 403 );
+		}
+
+		$stylesheet = sanitize_text_field( (string) $request->get_param( 'stylesheet' ) );
+		$theme      = wp_get_theme( $stylesheet );
+
+		if ( ! $theme->exists() ) {
+			return SB_Auth::error( 'sb_not_found', 'قالب پیدا نشد.', 404 );
+		}
+
+		switch_theme( $theme->get_stylesheet() );
+
+		SB_Activity::log( 'theme_activated', 'theme', 0, 'قالب فعال شد: ' . $theme->get( 'Name' ) );
+
+		return rest_ensure_response(
+			array(
+				'ok'    => true,
+				'theme' => array(
+					'name'       => $theme->get( 'Name' ),
+					'stylesheet' => $theme->get_stylesheet(),
+				),
+			)
+		);
+	}
+
+	/**
+	 * خواندن تنظیمات عمومی.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response
+	 */
+	public static function settings( $request ) {
+		return rest_ensure_response( self::settings_data() );
+	}
+
+	/**
+	 * داده تنظیمات عمومی (فقط خواندنی + چند مورد قابل ویرایش).
+	 *
+	 * @return array
+	 */
+	private static function settings_data() {
+		$is_admin = current_user_can( 'manage_options' );
+
+		return array(
+			'title'            => get_option( 'blogname' ),
+			'tagline'          => get_option( 'blogdescription' ),
+			'url'              => home_url( '/' ),
+			'admin_email'      => $is_admin ? get_option( 'admin_email' ) : '',
+			'timezone'         => wp_timezone_string(),
+			'date_format'      => get_option( 'date_format' ),
+			'time_format'      => get_option( 'time_format' ),
+			'start_of_week'    => (int) get_option( 'start_of_week' ),
+			'language'         => get_option( 'WPLANG' ) ? get_option( 'WPLANG' ) : 'fa_IR',
+			'permalink'        => (string) get_option( 'permalink_structure' ),
+			'posts_per_page'   => (int) get_option( 'posts_per_page' ),
+			'comments_open'    => (bool) get_option( 'default_comment_status' ) && 'open' === get_option( 'default_comment_status' ),
+			'comments_moderation' => (bool) get_option( 'comment_moderation' ),
+			'users_can_register'  => (bool) get_option( 'users_can_register' ),
+			'default_role'     => (string) get_option( 'default_role' ),
+			'front_page'       => 'posts' === get_option( 'show_on_front' ) ? 'posts' : (int) get_option( 'page_on_front' ),
+			'editable'         => array( 'title', 'tagline' ),
+			'can_edit'         => current_user_can( 'manage_options' ),
+		);
+	}
+
+	/**
+	 * ویرایش محدود تنظیمات عمومی.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function save_settings( $request ) {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return SB_Auth::error( 'sb_forbidden', 'اجازه تغییر تنظیمات را ندارید.', 403 );
+		}
+
+		$changes = array();
+
+		if ( $request->has_param( 'title' ) ) {
+			$title = sanitize_text_field( (string) $request->get_param( 'title' ) );
+			if ( '' !== $title ) {
+				update_option( 'blogname', $title );
+				$changes[] = 'عنوان سایت';
+			}
+		}
+
+		if ( $request->has_param( 'tagline' ) ) {
+			update_option( 'blogdescription', sanitize_text_field( (string) $request->get_param( 'tagline' ) ) );
+			$changes[] = 'توضیح کوتاه';
+		}
+
+		if ( $changes ) {
+			SB_Activity::log( 'site_settings_updated', 'site', 0, 'تغییر تنظیمات: ' . implode( '، ', $changes ) );
+		}
+
+		return rest_ensure_response(
+			array(
+				'ok'       => true,
+				'settings' => self::settings_data(),
+				'message'  => $changes ? 'ذخیره شد.' : 'تغییری اعمال نشد.',
+			)
+		);
+	}
+
+	/**
+	 * خواندن انتهای لاگ خطا.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function logs( $request ) {
+		$path = WP_CONTENT_DIR . '/debug.log';
+
+		if ( ! file_exists( $path ) ) {
+			return rest_ensure_response(
+				array(
+					'available' => false,
+					'message'   => 'فایل debug.log وجود ندارد. برای فعال‌سازی، WP_DEBUG_LOG را در wp-config.php روشن کنید.',
+					'lines'     => array(),
+				)
+			);
+		}
+
+		if ( ! is_readable( $path ) ) {
+			return rest_ensure_response(
+				array(
+					'available' => false,
+					'message'   => 'فایل لاگ قابل خواندن نیست (دسترسی فایل).',
+					'lines'     => array(),
+				)
+			);
+		}
+
+		$limit = (int) $request->get_param( 'lines' );
+		$limit = $limit > 0 ? min( 400, $limit ) : 120;
+
+		$size  = (int) @filesize( $path );
+		$handle = @fopen( $path, 'rb' );
+
+		if ( ! $handle ) {
+			return rest_ensure_response( array( 'available' => false, 'message' => 'باز کردن لاگ ممکن نشد.', 'lines' => array() ) );
+		}
+
+		// خواندن انتهای فایل (حداکثر ۵۱۲ کیلوبایت).
+		$read = min( $size, 512 * KB_IN_BYTES );
+		@fseek( $handle, -$read, SEEK_END );
+		$content = (string) fread( $handle, $read );
+		fclose( $handle );
+
+		$all   = preg_split( '/\r\n|\n|\r/', $content );
+		$out   = array();
+		$found = array_slice( $all, max( 0, count( $all ) - $limit ) );
+
+		foreach ( $found as $line ) {
+			$line = trim( $line );
+			if ( '' === $line ) {
+				continue;
+			}
+			$level = 'info';
+			if ( false !== stripos( $line, 'fatal' ) ) {
+				$level = 'error';
+			} elseif ( false !== stripos( $line, 'warning' ) ) {
+				$level = 'warn';
+			} elseif ( false !== stripos( $line, 'notice' ) || false !== stripos( $line, 'deprecated' ) ) {
+				$level = 'notice';
+			}
+			$out[] = array( 'text' => $line, 'level' => $level );
+		}
+
+		return rest_ensure_response(
+			array(
+				'available' => true,
+				'size'      => $size,
+				'modified'  => gmdate( 'c', (int) @filemtime( $path ) ),
+				'truncated' => $size > $read,
+				'lines'     => array_reverse( $out ),
+			)
+		);
+	}
+
+	/**
+	 * پاک کردن لاگ خطا.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function clear_logs( $request ) {
+		$path = WP_CONTENT_DIR . '/debug.log';
+
+		if ( file_exists( $path ) && is_writable( $path ) ) {
+			@file_put_contents( $path, '' );
+			SB_Activity::log( 'debug_log_cleared', 'site', 0, 'لاگ خطا خالی شد' );
+		}
+
+		return rest_ensure_response( array( 'ok' => true ) );
+	}
+
+	/**
+	 * تعداد بروزرسانی قالب‌ها.
+	 *
+	 * @return int
+	 */
+	private static function theme_updates() {
+		$updates = get_site_transient( 'update_themes' );
+		return ( $updates && ! empty( $updates->response ) ) ? count( $updates->response ) : 0;
+	}
+}

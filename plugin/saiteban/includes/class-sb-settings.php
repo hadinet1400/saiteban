@@ -30,6 +30,8 @@ class SB_Settings {
 				'health'   => 1,
 				'users'    => 1,
 				'woo'      => 1,
+				'plugins'  => 1,
+				'site'     => 1,
 			),
 			'telegram'           => array(
 				'enabled' => 0,
@@ -48,6 +50,8 @@ class SB_Settings {
 				'message'    => '',
 				'plan'       => '',
 				'last_check' => 0,
+				'demo'       => 0,
+				'enforced'   => 0,
 			),
 			'backup_before_update' => 1,
 			'activity_days'      => 90,
