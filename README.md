@@ -20,11 +20,12 @@ https://github.com/hadinet1400/saiteban/releases/latest/download/saiteban.zip
 
 ### اپلیکیشن روی گوشی
 
-اپ دو راه نصب دارد و هر دو از یک کد هستند:
+سه راه نصب، همه از یک کد:
 
 | راه | آدرس | چطور |
 |---|---|---|
-| **اپ نصب‌شده مستقل** | **https://hadinet1400.github.io/saiteban/** | یک‌بار نصب، بعد آدرس هر سایتی را بدهید |
+| **APK اندروید** | **https://github.com/hadinet1400/saiteban/releases/latest/download/saiteban.apk** | دانلود و نصب مستقیم روی گوشی، بدون مرورگر |
+| اپ مستقل (PWA) | https://hadinet1400.github.io/saiteban/ | افزودن به صفحه اصلی |
 | اپ روی خود سایت | `https://دامنه-شما/saiteban/` | بدون کار اضافه، بعد از نصب افزونه |
 
 **جریان ورود:** آدرس سایت → کد اتصال (یا اسکن QR) → تعیین **پین / الگو / اثر انگشت** → ورود. از آن به بعد هر بار باز کردن اپ قفل می‌خواهد.
@@ -68,7 +69,7 @@ https://github.com/hadinet1400/saiteban/releases/latest/download/saiteban.zip
 | افزونه‌ها | لیست، فعال/غیرفعال، حذف، نصب از مخزن وردپرس، آپلود zip |
 | سایت و قالب | نمای کلی، آمار محتوا، تغییر قالب، عنوان/توضیح، لاگ خطا |
 | اعلان | صندوق درون‌برنامه‌ای + ربات تلگرام + ساعت سکوت + پایش دوره‌ای |
-| اپ و ورود | آدرس سایت، کد اتصال، QR، چند سایت در یک اپ |
+| اپ و ورود | APK اندروید، PWA، آدرس سایت، کد اتصال، QR، چند سایت در یک اپ |
 | قفل اپ | پین ۴–۶ رقمی، الگوی ۹ نقطه، اثر انگشت/چهره، خروج خودکار |
 
 ## امنیت
@@ -116,10 +117,11 @@ docs/                راهنمای نصب، امنیت، انتشار در ژا
 - [حالت تست و لایسنس](docs/06-حالت-تست-و-لایسنس.md)
 - [انتشار روی گیت‌هاب](docs/07-گیت-هاب.md)
 - [اپ مستقل و قفل اپ](docs/08-اپ-مستقل-و-قفل.md)
+- [اپلیکیشن اندروید (APK)](docs/09-اپ-اندروید.md)
 
 ## وضعیت
 
-نسخه ۱.۲.۰ — اپ مستقل با آدرس سایت و قفل پین/الگو/بیومتریک. فاز بعد: بسته اندروید (TWA)، پیامک، بکاپ کامل.
+نسخه ۱.۳.۴ — افزونه + APK اندروید + PWA، با ورود آدرس سایت و قفل پین/الگو. فاز بعد: اعلان پوش، پیامک، بکاپ کامل.
 
 ## مجوز
 
@@ -133,6 +135,6 @@ GPL-2.0-or-later — فایل [LICENSE](LICENSE).
 
 Download `saiteban.zip` from [Releases](https://github.com/hadinet1400/saiteban/releases/latest) and install it in WordPress; set permalinks to "Post name".
 
-Then either open `/saiteban/` on the same site, or install the standalone app at `https://hadinet1400.github.io/saiteban/`. Enter your site URL, paste the 8-character pairing code (or scan the QR), and set a PIN, pattern, or biometric lock.
+Install the Android app from [Releases](https://github.com/hadinet1400/saiteban/releases/latest/download/saiteban.apk), or use the web app at `https://hadinet1400.github.io/saiteban/` (or `/saiteban/` on your own site). Enter your site URL, paste the 8-character pairing code (or scan the QR), and set a PIN, pattern, or biometric lock.
 
 Requires WordPress 6.0+, PHP 8.0+, HTTPS. WooCommerce optional.
