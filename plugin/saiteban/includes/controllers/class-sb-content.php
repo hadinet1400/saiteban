@@ -248,6 +248,7 @@ class SB_Content {
 		$payload = self::shape( $post, true );
 		$payload['fields'] = SB_Fields::values( $post->ID, $post->post_type );
 		$payload['field_schema'] = SB_Fields::for_type( $post->post_type );
+		$payload['custom_fields'] = self::custom_fields( $post->ID );
 
 		return rest_ensure_response( $payload );
 	}
@@ -277,6 +278,7 @@ class SB_Content {
 
 		self::apply_terms( $post_id, $request );
 		SB_Fields::save( $post_id, $request->get_param( 'fields' ), $type );
+		self::save_custom_fields( $post_id, $request->get_param( 'custom_fields' ) );
 		SB_Fields::flush();
 
 		SB_Activity::log( 'post_created', $type, $post_id, sprintf( 'نوشته «%s» ایجاد شد', get_the_title( $post_id ) ) );
@@ -313,6 +315,7 @@ class SB_Content {
 
 		self::apply_terms( $post_id, $request );
 		SB_Fields::save( $post_id, $request->get_param( 'fields' ), $post->post_type );
+		self::save_custom_fields( $post_id, $request->get_param( 'custom_fields' ) );
 		SB_Fields::flush();
 
 		SB_Activity::log( 'post_updated', $post->post_type, $post_id, sprintf( 'نوشته «%s» ویرایش شد', get_the_title( $post_id ) ) );
@@ -509,6 +512,115 @@ class SB_Content {
 		SB_Activity::log( 'term_deleted', 'term', $term_id, 'ترم حذف شد: ' . $term->name );
 
 		return rest_ensure_response( array( 'ok' => true, 'id' => $term_id ) );
+	}
+
+	/**
+	 * فیلدهای دلخواه یک نوشته (متاهای دستی).
+	 *
+	 * فیلدهایی که در طرح فیلدهای سایت آمده‌اند جدا نمایش داده می‌شوند؛
+	 * این‌جا فقط کلیدهایی می‌آیند که کاربر خودش ساخته است.
+	 *
+	 * @param int $post_id شناسه.
+	 * @return array
+	 */
+	private static function custom_fields( $post_id ) {
+		$meta = get_post_meta( $post_id );
+		$out  = array();
+
+		if ( ! is_array( $meta ) ) {
+			return $out;
+		}
+
+		foreach ( $meta as $key => $values ) {
+			$key = (string) $key;
+
+			if ( ! self::is_user_meta_key( $key ) ) {
+				continue;
+			}
+
+			$value = is_array( $values ) && isset( $values[0] ) ? $values[0] : '';
+
+			if ( ! is_scalar( $value ) ) {
+				continue;
+			}
+
+			$out[] = array(
+				'key'   => $key,
+				'value' => (string) $value,
+			);
+		}
+
+		return $out;
+	}
+
+	/**
+	 * آیا این کلید می‌تواند فیلد دلخواه کاربر باشد.
+	 *
+	 * کلیدهای زیرخط‌دار متعلق به وردپرس و افزونه‌هاست و از اپ تغییر
+	 * نمی‌کند تا چیزی در سایت خراب نشود.
+	 *
+	 * @param string $key کلید.
+	 * @return bool
+	 */
+	private static function is_user_meta_key( $key ) {
+		$key = (string) $key;
+
+		if ( '' === $key || 0 === strpos( $key, '_' ) ) {
+			return false;
+		}
+
+		if ( strlen( $key ) > 64 ) {
+			return false;
+		}
+
+		return (bool) preg_match( '/^[A-Za-z0-9][A-Za-z0-9_-]*$/', $key );
+	}
+
+	/**
+	 * ذخیره فیلدهای دلخواه نوشته.
+	 *
+	 * مقدار خالی یعنی حذف فیلد؛ همان رفتاری که وردپرس در کادر
+	 * «فیلدهای سفارشی» دارد.
+	 *
+	 * @param int   $post_id شناسه.
+	 * @param mixed $fields  فهرست {key,value}.
+	 * @return array کلیدهای تغییرکرده.
+	 */
+	private static function save_custom_fields( $post_id, $fields ) {
+		if ( ! is_array( $fields ) ) {
+			return array();
+		}
+
+		$changed = array();
+
+		foreach ( $fields as $field ) {
+			if ( ! is_array( $field ) ) {
+				continue;
+			}
+
+			$key = isset( $field['key'] ) ? (string) $field['key'] : '';
+
+			if ( ! self::is_user_meta_key( $key ) ) {
+				continue;
+			}
+
+			$value = isset( $field['value'] ) && is_scalar( $field['value'] ) ? (string) $field['value'] : '';
+
+			if ( '' === trim( $value ) ) {
+				delete_post_meta( $post_id, $key );
+				$changed[] = $key;
+				continue;
+			}
+
+			update_post_meta( $post_id, $key, wp_kses_post( $value ) );
+			$changed[] = $key;
+		}
+
+		if ( $changed ) {
+			SB_Fields::flush();
+		}
+
+		return $changed;
 	}
 
 	/**

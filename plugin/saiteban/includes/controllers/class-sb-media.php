@@ -147,6 +147,146 @@ class SB_Media {
 	}
 
 	/**
+	 * برش، چرخش و تغییر اندازه تصویر.
+	 *
+	 * چرا نسخه تازه؟
+	 * تصویر اصلی هیچ‌وقت بازنویسی نمی‌شود؛ نتیجه ویرایش یک فایل تازه در
+	 * کتابخانه است. این‌طور اگر کاربر از نتیجه راضی نبود، نسخه اصلی سالم
+	 * می‌ماند و در نوشته‌های قبلی هم چیزی خراب نمی‌شود.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function edit( $request ) {
+		if ( ! current_user_can( 'upload_files' ) ) {
+			return SB_Auth::error( 'sb_forbidden', 'اجازه ویرایش فایل را ندارید.', 403 );
+		}
+
+		$id   = (int) $request->get_param( 'id' );
+		$post = get_post( $id );
+
+		if ( ! $post || 'attachment' !== $post->post_type ) {
+			return SB_Auth::error( 'sb_not_found', 'تصویر پیدا نشد.', 404 );
+		}
+
+		if ( 0 !== strpos( (string) $post->post_mime_type, 'image/' ) ) {
+			return SB_Auth::error( 'sb_not_image', 'فقط تصویر قابل ویرایش است.', 400 );
+		}
+
+		$path = get_attached_file( $id );
+
+		if ( ! $path || ! file_exists( $path ) ) {
+			return SB_Auth::error( 'sb_missing_file', 'فایل تصویر روی سرور پیدا نشد.', 404 );
+		}
+
+		require_once ABSPATH . 'wp-admin/includes/image.php';
+		require_once ABSPATH . 'wp-admin/includes/file.php';
+		require_once ABSPATH . 'wp-admin/includes/media.php';
+
+		$editor = wp_get_image_editor( $path );
+
+		if ( is_wp_error( $editor ) ) {
+			return SB_Auth::error( 'sb_editor', 'این تصویر قابل ویرایش نیست: ' . $editor->get_error_message(), 400 );
+		}
+
+		$size   = $editor->get_size();
+		$width  = isset( $size['width'] ) ? (int) $size['width'] : 0;
+		$height = isset( $size['height'] ) ? (int) $size['height'] : 0;
+
+		$changed = array();
+
+		// ۱) چرخش.
+		$rotate = (int) $request->get_param( 'rotate' );
+
+		if ( in_array( $rotate, array( 90, 180, 270 ), true ) ) {
+			$editor->rotate( $rotate );
+			$changed[] = 'چرخش ' . $rotate . ' درجه';
+		}
+
+		// ۲) برش ناحیه‌ای (واحد: پیکسل روی تصویر اصلی).
+		$crop = $request->get_param( 'crop' );
+
+		if ( is_array( $crop ) ) {
+			$cx = (int) ( $crop['x'] ?? 0 );
+			$cy = (int) ( $crop['y'] ?? 0 );
+			$cw = (int) ( $crop['width'] ?? 0 );
+			$ch = (int) ( $crop['height'] ?? 0 );
+
+			$cx = max( 0, min( $cx, $width - 1 ) );
+			$cy = max( 0, min( $cy, $height - 1 ) );
+			$cw = max( 1, min( $cw, $width - $cx ) );
+			$ch = max( 1, min( $ch, $height - $cy ) );
+
+			if ( $cw !== $width || $ch !== $height || $cx > 0 || $cy > 0 ) {
+				$editor->crop( $cx, $cy, $cw, $ch );
+				$changed[] = 'برش';
+			}
+		}
+
+		// ۳) تغییر اندازه.
+		$new_w = (int) $request->get_param( 'width' );
+		$new_h = (int) $request->get_param( 'height' );
+
+		if ( $new_w > 0 || $new_h > 0 ) {
+			$new_w = $new_w > 0 ? max( 16, min( 6000, $new_w ) ) : 0;
+			$new_h = $new_h > 0 ? max( 16, min( 6000, $new_h ) ) : 0;
+
+			$editor->resize( $new_w ? $new_w : null, $new_h ? $new_h : null, false );
+			$changed[] = 'تغییر اندازه';
+		}
+
+		if ( empty( $changed ) ) {
+			return SB_Auth::error( 'sb_nothing', 'تغییری برای اعمال نیست.', 400 );
+		}
+
+		$ext = pathinfo( $path, PATHINFO_EXTENSION );
+		$ext = $ext ? $ext : 'jpg';
+
+		$filename = wp_unique_filename( dirname( $path ), 'sb-edit-' . time() . '.' . $ext );
+		$saved    = $editor->save( dirname( $path ) . '/' . $filename );
+
+		if ( is_wp_error( $saved ) ) {
+			return SB_Auth::error( 'sb_save_failed', 'ذخیره تصویر ممکن نشد: ' . $saved->get_error_message(), 500 );
+		}
+
+		$file = $saved['path'] ?? ( dirname( $path ) . '/' . $filename );
+		$mime = $saved['mime-type'] ?? $post->post_mime_type;
+
+		$title = (string) $post->post_title;
+		$title = '' !== $title ? $title . ' (ویرایش)' : 'تصویر ویرایش‌شده';
+
+		$new_id = wp_insert_attachment(
+			array(
+				'post_mime_type' => $mime,
+				'post_title'     => sanitize_text_field( $title ),
+				'post_content'   => '',
+				'post_status'    => 'inherit',
+			),
+			$file
+		);
+
+		if ( is_wp_error( $new_id ) || ! $new_id ) {
+			return SB_Auth::error( 'sb_insert_failed', 'ثبت تصویر تازه ممکن نشد.', 500 );
+		}
+
+		wp_update_attachment_metadata( $new_id, wp_generate_attachment_metadata( $new_id, $file ) );
+
+		$alt = (string) get_post_meta( $id, '_wp_attachment_image_alt', true );
+		if ( '' !== $alt ) {
+			update_post_meta( $new_id, '_wp_attachment_image_alt', $alt );
+		}
+
+		SB_Activity::log( 'media_edited', 'attachment', (int) $new_id, 'تصویر ویرایش شد: ' . implode( '، ', $changed ) );
+
+		return rest_ensure_response(
+			array_merge(
+				self::shape( get_post( $new_id ) ),
+				array( 'ok' => true, 'source_id' => $id, 'changes' => $changed )
+			)
+		);
+	}
+
+	/**
 	 * شکل خروجی فایل.
 	 *
 	 * @param WP_Post $attachment فایل.

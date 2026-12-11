@@ -272,11 +272,29 @@
 								'<p class="tiny muted" style="margin-top:8px">' + UI.esc(media.mime) + ' • ' + UI.bytes(media.filesize) +
 								(media.width ? ' • ' + UI.num(media.width) + '×' + UI.num(media.height) : '') + '</p>' +
 								'<div class="row" style="gap:8px;margin-top:10px">' +
+								(media.is_image
+									? '<button class="btn btn-sm btn-primary" id="edit-file" style="flex:1">' + Icons.svg('pen', 14) + ' ویرایش و برش</button>'
+									: '') +
 								'<button class="btn btn-sm" id="copy-url" style="flex:1">کپی لینک</button>' +
 								'<button class="btn btn-sm" id="open-file" style="flex:1">باز کردن</button>' +
-								'<button class="btn btn-sm btn-danger" id="del-file" style="flex:1">حذف</button>' +
-								'</div>',
+								'</div>' +
+								'<button class="btn btn-sm btn-danger btn-block" id="del-file" style="margin-top:8px">حذف فایل</button>',
 							onMount: function (sheet, close) {
+								var editBtn = sheet.querySelector('#edit-file');
+
+								if (editBtn) {
+									editBtn.addEventListener('click', function () {
+										close();
+
+										ImageEditor.open(media, function (updated) {
+											if (updated) {
+												UI.toast('نسخه تازه در کتابخانه ساخته شد', 'ok');
+												App.go('media', true);
+											}
+										});
+									});
+								}
+
 								sheet.querySelector('#copy-url').addEventListener('click', function () {
 									if (navigator.clipboard) {
 										navigator.clipboard.writeText(media.url);

@@ -63,6 +63,7 @@ class SB_REST {
 			array( 'GET', '/media', array( 'SB_Media', 'index' ), 'read', 'media' ),
 			array( 'POST', '/media', array( 'SB_Media', 'store' ), 'write', 'media' ),
 			array( 'DELETE', '/media/(?P<id>\d+)', array( 'SB_Media', 'destroy' ), 'write', 'media' ),
+			array( 'POST', '/media/(?P<id>\d+)/edit', array( 'SB_Media', 'edit' ), 'write', 'media' ),
 
 			// دیدگاه‌ها.
 			array( 'GET', '/comments', array( 'SB_Comments', 'index' ), 'read', 'comments' ),
@@ -132,9 +133,18 @@ class SB_REST {
 
 			// منوها و ویجت‌ها.
 			array( 'GET', '/menus', array( 'SB_Menus', 'menus' ), 'read', 'site' ),
+			array( 'POST', '/menus', array( 'SB_Menus', 'create_menu' ), 'admin', 'site' ),
+			array( 'PUT', '/menus/(?P<menu_id>\d+)', array( 'SB_Menus', 'rename_menu' ), 'admin', 'site' ),
+			array( 'DELETE', '/menus/(?P<menu_id>\d+)', array( 'SB_Menus', 'delete_menu' ), 'admin', 'site' ),
+			array( 'POST', '/menus/location', array( 'SB_Menus', 'assign_location' ), 'admin', 'site' ),
 			array( 'POST', '/menus/(?P<menu_id>\d+)/items', array( 'SB_Menus', 'add_item' ), 'admin', 'site' ),
+			array( 'PUT', '/menus/items/(?P<item>\d+)', array( 'SB_Menus', 'update_item' ), 'admin', 'site' ),
+			array( 'POST', '/menus/items/(?P<item>\d+)/move', array( 'SB_Menus', 'move_item' ), 'admin', 'site' ),
 			array( 'DELETE', '/menus/items/(?P<item>\d+)', array( 'SB_Menus', 'delete_item' ), 'admin', 'site' ),
 			array( 'GET', '/widgets', array( 'SB_Menus', 'widgets' ), 'read', 'site' ),
+			array( 'POST', '/widgets', array( 'SB_Menus', 'add_widget' ), 'admin', 'site' ),
+			array( 'PUT', '/widgets', array( 'SB_Menus', 'update_widget' ), 'admin', 'site' ),
+			array( 'DELETE', '/widgets', array( 'SB_Menus', 'delete_widget' ), 'admin', 'site' ),
 			array( 'POST', '/widgets/move', array( 'SB_Menus', 'move_widget' ), 'admin', 'site' ),
 
 			// ورود به پیشخوان وردپرس بدون رمز وردپرس (لینک یک‌بارمصرف).

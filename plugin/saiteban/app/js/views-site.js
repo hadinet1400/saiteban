@@ -698,8 +698,15 @@
 		var data = await API.get('/menus');
 		var menus = data.items || [];
 		var canEdit = !!data.can_edit;
+		var locations = data.locations || [];
 
 		var html = '';
+
+		if (canEdit) {
+			html += '<div class="row" style="gap:8px;margin-bottom:10px">' +
+				'<button class="btn btn-sm btn-primary" id="new-menu" style="flex:1">' + Icons.svg('plus', 15) + ' منوی تازه</button>' +
+				'</div>';
+		}
 
 		if (!menus.length) {
 			html += UI.empty(Icons.svg('list', 30), 'منویی در این سایت ساخته نشده است.');
@@ -708,36 +715,44 @@
 		menus.forEach(function (menu) {
 			html += '<div class="card" data-menu="' + menu.id + '">' +
 				'<div class="card-title">' + Icons.svg('list', 17) + ' ' + UI.esc(menu.name) +
-				'<span class="tiny muted">' + UI.num(menu.count) + ' آیتم</span></div>' +
-				renderMenuItems(menu.items || [], 0) +
+				'<span class="row" style="gap:10px">' +
+				'<span class="tiny muted">' + UI.num(menu.count) + ' آیتم</span>' +
+				(canEdit
+					? '<button class="link" data-rename-menu="' + menu.id + '" data-name="' + UI.esc(menu.name) + '">تغییر نام</button>' +
+						'<button class="link danger" data-del-menu="' + menu.id + '">حذف</button>'
+					: '') +
+				'</span></div>' +
+				renderMenuItems(menu.items || [], 0, canEdit) +
 				(canEdit
 					? '<button class="btn btn-sm btn-block" data-add-menu-item="' + menu.id + '" style="margin-top:10px">' +
 						Icons.svg('plus', 14) + ' آیتم تازه</button>' +
-						'<div class="new-term hidden" data-menu-form="' + menu.id + '">' +
+						'<div class="menu-form hidden" data-menu-form="' + menu.id + '">' +
 						'<input class="input" data-menu-title placeholder="عنوان" />' +
-						'<input class="input" data-menu-url dir="ltr" placeholder="https://" />' +
-						'<button class="btn btn-sm" data-save-menu-item="' + menu.id + '">افزودن</button>' +
-						'</div>'
+						'<input class="input" data-menu-url dir="ltr" placeholder="https://example.com" />' +
+						'<div class="row" style="gap:6px">' +
+						'<button class="btn btn-sm btn-primary" data-save-menu-item="' + menu.id + '" style="flex:1">افزودن</button>' +
+						'<button class="btn btn-sm btn-ghost" data-cancel-menu-item="' + menu.id + '">انصراف</button>' +
+						'</div></div>'
 					: '') +
 				'</div>';
 		});
-
-		var locations = data.locations || [];
 
 		if (locations.length) {
 			html += '<div class="card">' +
 				'<div class="card-title">' + Icons.svg('pin', 17) + ' جای منوها در قالب</div>' +
 				locations.map(function (location) {
-					var linked = menus.filter(function (menu) { return menu.id === location.menu_id; })[0];
-					return '<div class="row-between small" style="padding:6px 0">' +
-						'<span>' + UI.esc(location.label) + '</span>' +
-						'<span class="pill">' + UI.esc(linked ? linked.name : 'خالی') + '</span>' +
-						'</div>';
+					var options = '<option value="0">— خالی —</option>' + menus.map(function (menu) {
+						return '<option value="' + menu.id + '"' + (menu.id === location.menu_id ? ' selected' : '') + '>' +
+							UI.esc(menu.name) + '</option>';
+					}).join('');
+
+					return '<div class="field"><label>' + UI.esc(location.label) + '</label>' +
+						'<select class="select" data-location="' + UI.esc(location.slug) + '"' + (canEdit ? '' : ' disabled') + '>' + options + '</select></div>';
 				}).join('') +
 				'</div>';
 		}
 
-		function renderMenuItems(items, depth) {
+		function renderMenuItems(items, depth, editable) {
 			if (!items.length) {
 				return '<div class="tiny muted">آیتمی ندارد.</div>';
 			}
@@ -745,11 +760,18 @@
 			return '<div class="menu-tree">' + items.map(function (item) {
 				return '<div class="menu-node" style="padding-inline-start:' + (depth * 14) + 'px">' +
 					'<div class="row-between small">' +
-					'<span>' + UI.esc(item.title) + '</span>' +
-					(canEdit ? '<button class="link" data-del-menu-item="' + item.id + '">حذف</button>' : '') +
+					'<span class="menu-node-title">' + UI.esc(item.title) + '</span>' +
+					(editable
+						? '<span class="row" style="gap:8px">' +
+							'<button class="link" data-move-item="' + item.id + '" data-dir="up" title="بالا">▲</button>' +
+							'<button class="link" data-move-item="' + item.id + '" data-dir="down" title="پایین">▼</button>' +
+							'<button class="link" data-edit-item="' + item.id + '" data-title="' + UI.esc(item.title) + '" data-url="' + UI.esc(item.url) + '">ویرایش</button>' +
+							'<button class="link danger" data-del-menu-item="' + item.id + '">حذف</button>' +
+							'</span>'
+						: '') +
 					'</div>' +
 					'<div class="tiny muted" dir="ltr">' + UI.esc(item.url) + '</div>' +
-					renderMenuItems(item.children || [], depth + 1) +
+					renderMenuItems(item.children || [], depth + 1, editable) +
 					'</div>';
 			}).join('') + '</div>';
 		}
@@ -759,12 +781,104 @@
 			title: 'منوها',
 			back: true,
 			mount: function (root) {
+				var reload = function () {
+					App.go('menus', true);
+				};
+
+				var newBtn = root.querySelector('#new-menu');
+
+				if (newBtn) {
+					newBtn.addEventListener('click', function () {
+						UI.sheet({
+							title: 'منوی تازه',
+							html: '<div class="field"><label>نام منو</label><input class="input" id="nm-name" placeholder="مثلاً منوی اصلی" /></div>' +
+								'<button class="btn btn-primary btn-block" id="nm-save">ساخت منو</button>',
+							onMount: function (sheet, close) {
+								sheet.querySelector('#nm-save').addEventListener('click', async function () {
+									var name = sheet.querySelector('#nm-name').value.trim();
+
+									if (!name) {
+										UI.toast('نام را بنویسید', 'err');
+										return;
+									}
+
+									try {
+										await API.post('/menus', { name: name });
+										close();
+										UI.toast('منو ساخته شد', 'ok');
+										reload();
+									} catch (error) {
+										UI.toast(error.message, 'err');
+									}
+								});
+							}
+						});
+					});
+				}
+
+				root.querySelectorAll('[data-rename-menu]').forEach(function (button) {
+					button.addEventListener('click', function () {
+						var id = button.getAttribute('data-rename-menu');
+
+						UI.sheet({
+							title: 'تغییر نام منو',
+							html: '<div class="field"><label>نام تازه</label><input class="input" id="rn-name" value="' + UI.esc(button.getAttribute('data-name')) + '" /></div>' +
+								'<button class="btn btn-primary btn-block" id="rn-save">ذخیره</button>',
+							onMount: function (sheet, close) {
+								sheet.querySelector('#rn-save').addEventListener('click', async function () {
+									var name = sheet.querySelector('#rn-name').value.trim();
+
+									if (!name) {
+										UI.toast('نام را بنویسید', 'err');
+										return;
+									}
+
+									try {
+										await API.put('/menus/' + id, { name: name });
+										close();
+										UI.toast('نام عوض شد', 'ok');
+										reload();
+									} catch (error) {
+										UI.toast(error.message, 'err');
+									}
+								});
+							}
+						});
+					});
+				});
+
+				root.querySelectorAll('[data-del-menu]').forEach(function (button) {
+					button.addEventListener('click', function () {
+						var id = button.getAttribute('data-del-menu');
+
+						UI.confirm('این منو و همه آیتم‌هایش حذف شود؟', async function () {
+							try {
+								await API.del('/menus/' + id);
+								UI.toast('منو حذف شد', 'ok');
+								reload();
+							} catch (error) {
+								UI.toast(error.message, 'err');
+							}
+						}, 'حذف منو');
+					});
+				});
+
 				root.querySelectorAll('[data-add-menu-item]').forEach(function (button) {
 					button.addEventListener('click', function () {
 						var id = button.getAttribute('data-add-menu-item');
 						var form = root.querySelector('[data-menu-form="' + id + '"]');
+
 						if (form) {
 							form.classList.toggle('hidden');
+						}
+					});
+				});
+
+				root.querySelectorAll('[data-cancel-menu-item]').forEach(function (button) {
+					button.addEventListener('click', function () {
+						var form = root.querySelector('[data-menu-form="' + button.getAttribute('data-cancel-menu-item') + '"]');
+						if (form) {
+							form.classList.add('hidden');
 						}
 					});
 				});
@@ -786,10 +900,56 @@
 						try {
 							await API.post('/menus/' + id + '/items', { title: title, url: url });
 							UI.toast('آیتم اضافه شد', 'ok');
-							App.go('menus', true);
+							reload();
 						} catch (error) {
 							UI.toast(error.message, 'err');
 							button.disabled = false;
+						}
+					});
+				});
+
+				root.querySelectorAll('[data-edit-item]').forEach(function (button) {
+					button.addEventListener('click', function () {
+						var id = button.getAttribute('data-edit-item');
+
+						UI.sheet({
+							title: 'ویرایش آیتم منو',
+							html: '<div class="field"><label>عنوان</label><input class="input" id="ei-title" value="' + UI.esc(button.getAttribute('data-title')) + '" /></div>' +
+								'<div class="field"><label>نشانی</label><input class="input" id="ei-url" dir="ltr" value="' + UI.esc(button.getAttribute('data-url')) + '" /></div>' +
+								'<button class="btn btn-primary btn-block" id="ei-save">ذخیره</button>',
+							onMount: function (sheet, close) {
+								sheet.querySelector('#ei-save').addEventListener('click', async function () {
+									var title = sheet.querySelector('#ei-title').value.trim();
+									var url = sheet.querySelector('#ei-url').value.trim();
+
+									if (!title || !url) {
+										UI.toast('عنوان و نشانی لازم است', 'err');
+										return;
+									}
+
+									try {
+										await API.put('/menus/items/' + id, { title: title, url: url });
+										close();
+										UI.toast('ذخیره شد', 'ok');
+										reload();
+									} catch (error) {
+										UI.toast(error.message, 'err');
+									}
+								});
+							}
+						});
+					});
+				});
+
+				root.querySelectorAll('[data-move-item]').forEach(function (button) {
+					button.addEventListener('click', async function () {
+						try {
+							await API.post('/menus/items/' + button.getAttribute('data-move-item') + '/move', {
+								direction: button.getAttribute('data-dir')
+							});
+							reload();
+						} catch (error) {
+							UI.toast(error.message, 'err');
 						}
 					});
 				});
@@ -802,11 +962,25 @@
 							try {
 								await API.del('/menus/items/' + id);
 								UI.toast('حذف شد', 'ok');
-								App.go('menus', true);
+								reload();
 							} catch (error) {
 								UI.toast(error.message, 'err');
 							}
 						}, 'حذف');
+					});
+				});
+
+				root.querySelectorAll('[data-location]').forEach(function (select) {
+					select.addEventListener('change', async function () {
+						try {
+							await API.post('/menus/location', {
+								location: select.getAttribute('data-location'),
+								menu_id: Number(select.value)
+							});
+							UI.toast('جای منو ذخیره شد', 'ok');
+						} catch (error) {
+							UI.toast(error.message, 'err');
+						}
 					});
 				});
 			}
@@ -823,21 +997,35 @@
 		var data = await API.get('/widgets');
 		var sidebars = data.sidebars || [];
 		var canEdit = !!data.can_edit;
+		var types = data.types || [];
 
-		var html = '<p class="tiny muted" style="margin-bottom:10px">ویجت‌های هر ناحیه قالب. برای جابه‌جایی، ویجت را انتخاب کنید.</p>';
+		var html = '<p class="tiny muted" style="margin-bottom:10px">ویجت‌های هر ناحیه قالب؛ می‌توانید اضافه، ویرایش، جابه‌جا یا حذف کنید.</p>';
 
 		sidebars.forEach(function (sidebar) {
-			html += '<div class="card">' +
+			html += '<div class="card" data-sidebar="' + UI.esc(sidebar.id) + '">' +
 				'<div class="card-title">' + Icons.svg('grid', 17) + ' ' + UI.esc(sidebar.name) +
 				'<span class="tiny muted">' + UI.num(sidebar.items.length) + '</span></div>' +
 				(sidebar.items.length
 					? '<div class="stack">' + sidebar.items.map(function (item) {
-						return '<div class="row-between small">' +
-							'<span>' + UI.esc(item.name) + '</span>' +
-							(canEdit ? '<button class="link" data-move-widget="' + UI.esc(item.id) + '" data-from="' + UI.esc(sidebar.id) + '">جابه‌جایی</button>' : '') +
+						return '<div class="widget-row">' +
+							'<div style="flex:1;min-width:0">' +
+							'<div class="small" style="font-weight:600">' + UI.esc(item.title || item.name) + '</div>' +
+							'<div class="tiny muted">' + UI.esc(item.name) + '</div>' +
+							'</div>' +
+							(canEdit
+								? '<span class="row" style="gap:8px">' +
+									'<button class="link" data-edit-widget="' + UI.esc(item.id) + '" data-title="' + UI.esc(item.title || '') + '">ویرایش</button>' +
+									'<button class="link" data-move-widget="' + UI.esc(item.id) + '">جابه‌جایی</button>' +
+									'<button class="link danger" data-del-widget="' + UI.esc(item.id) + '">حذف</button>' +
+									'</span>'
+								: '') +
 							'</div>';
 					}).join('') + '</div>'
 					: '<div class="tiny muted">خالی است.</div>') +
+				(canEdit
+					? '<button class="btn btn-sm btn-block" data-add-widget="' + UI.esc(sidebar.id) + '" style="margin-top:10px">' +
+						Icons.svg('plus', 14) + ' ویجت تازه</button>'
+					: '') +
 				'</div>';
 		});
 
@@ -847,9 +1035,14 @@
 			html += '<div class="card">' +
 				'<div class="card-title">' + Icons.svg('box', 17) + ' ویجت‌های غیرفعال</div>' +
 				'<div class="stack">' + inactive.map(function (item) {
-					return '<div class="row-between small">' +
-						'<span>' + UI.esc(item.name) + '</span>' +
-						(canEdit ? '<button class="link" data-enable-widget="' + UI.esc(item.id) + '">فعال‌سازی</button>' : '') +
+					return '<div class="widget-row">' +
+						'<div style="flex:1;min-width:0"><div class="small">' + UI.esc(item.name) + '</div></div>' +
+						(canEdit
+							? '<span class="row" style="gap:8px">' +
+								'<button class="link" data-enable-widget="' + UI.esc(item.id) + '">فعال‌سازی</button>' +
+								'<button class="link danger" data-del-widget="' + UI.esc(item.id) + '">حذف</button>' +
+								'</span>'
+							: '') +
 						'</div>';
 				}).join('') + '</div></div>';
 		}
@@ -859,15 +1052,94 @@
 			title: 'ویجت‌ها',
 			back: true,
 			mount: function (root) {
+				var reload = function () {
+					App.go('widgets', true);
+				};
+
 				async function move(widget, sidebar) {
 					try {
 						await API.post('/widgets/move', { widget: widget, sidebar: sidebar });
 						UI.toast('جابه‌جا شد', 'ok');
-						App.go('widgets', true);
+						reload();
 					} catch (error) {
 						UI.toast(error.message, 'err');
 					}
 				}
+
+				root.querySelectorAll('[data-add-widget]').forEach(function (button) {
+					button.addEventListener('click', function () {
+						var sidebar = button.getAttribute('data-add-widget');
+
+						UI.sheet({
+							title: 'ویجت تازه',
+							html: '<div class="field"><label>نوع ویجت</label><select class="select" id="aw-type">' +
+								types.map(function (type) {
+									return '<option value="' + UI.esc(type.slug) + '">' + UI.esc(type.label) + '</option>';
+								}).join('') + '</select></div>' +
+								'<div class="field"><label>عنوان (اختیاری)</label><input class="input" id="aw-title" /></div>' +
+								'<button class="btn btn-primary btn-block" id="aw-save">افزودن</button>',
+							onMount: function (sheet, close) {
+								sheet.querySelector('#aw-save').addEventListener('click', async function () {
+									try {
+										await API.post('/widgets', {
+											type: sheet.querySelector('#aw-type').value,
+											title: sheet.querySelector('#aw-title').value.trim(),
+											sidebar: sidebar
+										});
+										close();
+										UI.toast('ویجت اضافه شد', 'ok');
+										reload();
+									} catch (error) {
+										UI.toast(error.message, 'err');
+									}
+								});
+							}
+						});
+					});
+				});
+
+				root.querySelectorAll('[data-edit-widget]').forEach(function (button) {
+					button.addEventListener('click', function () {
+						var widget = button.getAttribute('data-edit-widget');
+
+						UI.sheet({
+							title: 'عنوان ویجت',
+							html: '<div class="field"><label>عنوان</label><input class="input" id="ew-title" value="' + UI.esc(button.getAttribute('data-title')) + '" /></div>' +
+								'<button class="btn btn-primary btn-block" id="ew-save">ذخیره</button>',
+							onMount: function (sheet, close) {
+								sheet.querySelector('#ew-save').addEventListener('click', async function () {
+									try {
+										await API.put('/widgets', {
+											widget: widget,
+											title: sheet.querySelector('#ew-title').value.trim()
+										});
+										close();
+										UI.toast('ذخیره شد', 'ok');
+										reload();
+									} catch (error) {
+										UI.toast(error.message, 'err');
+									}
+								});
+							}
+						});
+					});
+				});
+
+				root.querySelectorAll('[data-del-widget]').forEach(function (button) {
+					button.addEventListener('click', function () {
+						var widget = button.getAttribute('data-del-widget');
+
+						UI.confirm('این ویجت حذف شود؟', async function () {
+							try {
+								await API.del('/widgets', { widget: widget });
+								UI.toast('حذف شد', 'ok');
+								reload();
+							} catch (error) {
+								UI.toast(error.message, 'err');
+							}
+						}, 'حذف');
+					});
+				});
 
 				root.querySelectorAll('[data-move-widget]').forEach(function (button) {
 					button.addEventListener('click', function () {
@@ -909,8 +1181,6 @@
 			}
 		};
 	});
-
-	/* ---------- درباره ---------- */	/* ---------- درباره ---------- */
 
 	App.register('about', async function () {
 		var site = (App.session && App.session.site) || {};

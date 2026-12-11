@@ -3,7 +3,7 @@
  * Plugin Name: سایت‌بان | Siteban
  * Plugin URI:  https://zhaket.com/
  * Description: مدیریت سایت وردپرس از گوشی؛ اپلیکیشن اندروید (APK) و وب نصب‌شدنی با آدرس سایت، کد اتصال و قفل پین/الگو/بیومتریک. بدون سرور واسط.
- * Version:     2.6.1
+ * Version:     2.7.0
  * Requires at least: 6.0
  * Requires PHP: 8.0
  * Author:      Siteban
@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'SAITEBAN_VERSION', '2.6.1' );
+define( 'SAITEBAN_VERSION', '2.7.0' );
 define( 'SAITEBAN_FILE', __FILE__ );
 define( 'SAITEBAN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SAITEBAN_URL', plugin_dir_url( __FILE__ ) );
@@ -39,6 +39,7 @@ require_once SAITEBAN_DIR . 'includes/class-sb-safe.php';
 require_once SAITEBAN_DIR . 'includes/class-sb-analytics.php';
 require_once SAITEBAN_DIR . 'includes/class-sb-stats.php';
 require_once SAITEBAN_DIR . 'includes/class-sb-fields.php';
+require_once SAITEBAN_DIR . 'includes/class-sb-frontend.php';
 require_once SAITEBAN_DIR . 'includes/class-sb-install.php';
 require_once SAITEBAN_DIR . 'includes/class-sb-settings.php';
 require_once SAITEBAN_DIR . 'includes/class-sb-crypto.php';
@@ -78,6 +79,7 @@ function saiteban_boot() {
 		'security' => array( 'SB_Security', 'init' ),
 		'notifier' => array( 'SB_Notifier', 'init' ),
 		'stats'    => array( 'SB_Stats', 'init' ),
+		'frontend' => array( 'SB_Frontend', 'init' ),
 		'admin'    => array( 'SB_Admin', 'init' ),
 	);
 

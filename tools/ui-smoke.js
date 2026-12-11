@@ -123,6 +123,7 @@ const routes = {
 	},
 	'/widgets': {
 		can_edit: true,
+		types: [{ slug: 'text', label: 'متن / HTML' }, { slug: 'search', label: 'جست‌وجو' }],
 		sidebars: [{ id: 'sidebar-1', name: 'ستون کنار', description: '', items: [{ id: 'search-2', name: 'جست‌وجو', type: 'search', empty: false }] }],
 		inactive: []
 	}
@@ -188,7 +189,7 @@ window.scrollTo = () => {};
 /* ---------- بارگذاری اسکریپت‌های واقعی اپ ---------- */
 
 const scripts = [
-	'icons.js', 'store.js', 'ui.js', 'api.js', 'qr.js', 'lock.js', 'app.js',
+	'icons.js', 'store.js', 'ui.js', 'image-editor.js', 'api.js', 'qr.js', 'lock.js', 'app.js',
 	'views-sale.js', 'editor.js', 'views-content.js', 'views-system.js', 'views-site.js'
 ];
 
@@ -292,19 +293,94 @@ function check(label, condition) {
 		check('در حالت HTML کد خام دیده می‌شود', app.querySelector('#post-content').value.indexOf('<p>') > -1);
 	}
 
+	console.log('درج عکس و ابزار برش:');
+	var imgBtn = app.querySelector('[data-insert="image"]');
+	check('دکمه تصویر در نوار ابزار هست', !!imgBtn);
+
+	if (imgBtn) {
+		imgBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
+		await wait(300);
+
+		var pickItem = doc.querySelector('#sheet-host [data-pick]');
+		check('انتخاب‌گر تصویر باز شد', !!pickItem);
+
+		if (pickItem) {
+			pickItem.dispatchEvent(new window.Event('click', { bubbles: true }));
+			await wait(250);
+
+			check('پنجره بازبینی تصویر باز شد', !!doc.querySelector('#sheet-host [data-edit-image]'));
+
+			var editBtn = doc.querySelector('#sheet-host [data-edit-image]');
+			if (editBtn) {
+				editBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
+				await wait(250);
+				check('ابزار برش تصویر باز شد', !!doc.querySelector('#ie-stage') && !!doc.querySelector('#ie-box'));
+
+				var cancel = doc.querySelector('#ie-cancel');
+				if (cancel) {
+					cancel.dispatchEvent(new window.Event('click', { bubbles: true }));
+					await wait(150);
+				}
+			}
+
+			var insertBtn = doc.querySelector('#rv-insert');
+			if (insertBtn) {
+				insertBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
+				await wait(150);
+				check('عکس در متن درج شد', app.querySelector('#post-content').value.indexOf('sb-figure') > -1);
+			}
+		}
+	}
+
+	console.log('بلوک‌های محتوا و فیلد دلخواه:');
+	var blockBtn = app.querySelector('[data-insert="more"]');
+	check('دکمه افزودن بلوک هست', !!blockBtn);
+
+	if (blockBtn) {
+		blockBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
+		await wait(250);
+
+		var sheet = doc.querySelector('#sheet-host .sheet');
+		check('کتابخانه بلوک باز شد', !!sheet);
+		check('بلوک جدول و چند عکس هست', !!doc.querySelector('[data-block="table"]') && !!doc.querySelector('[data-block="grid3"]'));
+
+		var tableBlock = doc.querySelector('[data-block="table"]');
+		if (tableBlock) {
+			tableBlock.dispatchEvent(new window.Event('click', { bubbles: true }));
+			await wait(150);
+			check('جدول در متن درج شد', app.querySelector('#post-content').value.indexOf('sb-table') > -1);
+		}
+	}
+
+	check('کارت فیلد دلخواه هست', !!app.querySelector('#add-custom-field'));
+
+	var addCustom = app.querySelector('#add-custom-field');
+	if (addCustom) {
+		addCustom.dispatchEvent(new window.Event('click', { bubbles: true }));
+		await wait(120);
+		check('ردیف فیلد دلخواه ساخته شد', !!app.querySelector('[data-custom-key]'));
+	}
+
 	console.log('طبقه‌بندی‌ها (ژانر):');
 	await go('#/content');
 	await go('#/content/new');
 	const taxLabels = Array.from(app.querySelectorAll('[data-tax-term]')).map((node) => node.getAttribute('data-tax-term'));
 	check('تاکسونومی ژانر با گزینه‌هایش آمد', app.querySelector('[data-tax-term="genre"][data-term-id="7"]') !== null);
 	check('تاکسونومی دسته هم آمد', app.querySelector('[data-tax-term="category"]') !== null);
+	check('دکمه ساخت ترم تازه هست', !!app.querySelector('[data-add-term="genre"]'));
 
 	console.log('منوها و ویجت‌ها:');
 	await go('#/menus');
 	check('منو و آیتمش آمد', !!app.querySelector('[data-menu="3"]') && app.textContent.indexOf('خانه') > -1);
+	check('دکمه منوی تازه هست', !!app.querySelector('#new-menu'));
+	check('ویرایش و حذف آیتم منو هست', !!app.querySelector('[data-edit-item]') && !!app.querySelector('[data-del-menu-item]'));
+	check('جابه‌جایی آیتم منو هست', !!app.querySelector('[data-move-item]'));
+	check('اتصال منو به جایگاه قالب هست', !!app.querySelector('[data-location]'));
 
 	await go('#/widgets');
 	check('ناحیه ویجت آمد', app.textContent.indexOf('ستون کنار') > -1);
+	check('افزودن ویجت هست', !!app.querySelector('[data-add-widget]'));
+	check('ویرایش و حذف ویجت هست', !!app.querySelector('[data-edit-widget]') && !!app.querySelector('[data-del-widget]'));
 
 	console.log('تنظیمات سایت:');
 	await go('#/site-settings');

@@ -457,8 +457,7 @@
 			'<button type="button" class="tool" data-insert="quote" title="نقل قول">' + Icons.svg('quotes', 18) + '</button>' +
 			'<button type="button" class="tool" data-insert="list" title="فهرست">' + Icons.svg('list', 18) + '</button>' +
 			'<button type="button" class="tool" data-insert="image" title="تصویر">' + Icons.svg('image', 18) + '</button>' +
-			'<span class="tool-sep"></span>' +
-			'<button type="button" class="tool" data-insert="more" title="بیشتر">' + Icons.svg('sparkle', 18) + '</button>' +
+			'<button type="button" class="tool tool-accent" data-insert="more" title="افزودن بلوک">' + Icons.svg('grid', 18) + '</button>' +
 			'</div>' +
 
 			/* --- بدنه --- */
@@ -509,15 +508,49 @@
 				? taxonomies.map(function (tax) {
 					var chosen = Array.isArray(selectedTax[tax.slug]) ? selectedTax[tax.slug] : [];
 
+					// فهرست کوتاه: انتخاب‌شده‌ها + پرکاربردترین‌ها. بقیه با یک
+					// ضربه باز می‌شود تا کارت دسته‌ها شلوغ و بلند نشود.
+					var shown = [];
+					var seenIds = {};
+
+					tax.terms.forEach(function (term) {
+						if (chosen.indexOf(term.id) > -1 && !seenIds[term.id]) {
+							shown.push(term);
+							seenIds[term.id] = true;
+						}
+					});
+
+					tax.terms.forEach(function (term) {
+						if (shown.length >= 8) {
+							return;
+						}
+
+						if (!seenIds[term.id]) {
+							shown.push(term);
+							seenIds[term.id] = true;
+						}
+					});
+
+					var hidden = tax.terms.length - shown.length;
+
 					return '<div class="card" data-tax-card="' + esc(tax.slug) + '">' +
 						'<div class="card-title">' + Icons.svg('tag', 18) + ' ' + esc(tax.label) +
-						'<button type="button" class="link" data-add-term="' + esc(tax.slug) + '">+ تازه</button></div>' +
-						'<div class="chip-row">' +
-						tax.terms.map(function (term) {
+						'<span class="row" style="gap:10px">' +
+						(hidden > 0
+							? '<button type="button" class="link" data-tax-more="' + esc(tax.slug) + '">همه (' + UI.num(tax.terms.length) + ')</button>'
+							: '') +
+						'<button type="button" class="link" data-add-term="' + esc(tax.slug) + '">+ تازه</button>' +
+						'</span></div>' +
+						'<div class="chip-row tax-chips" data-tax-chips="' + esc(tax.slug) + '">' +
+						shown.map(function (term) {
 							return '<button type="button" class="chip ' + (chosen.indexOf(term.id) > -1 ? 'active' : '') + '" ' +
 								'data-tax-term="' + esc(tax.slug) + '" data-term-id="' + term.id + '">' +
 								esc(term.name) + '</button>';
 						}).join('') +
+						'</div>' +
+						'<div class="tax-all hidden" data-tax-all="' + esc(tax.slug) + '">' +
+						'<input class="input" data-tax-filter="' + esc(tax.slug) + '" placeholder="جست‌وجوی ' + esc(tax.singular || tax.label) + '…" />' +
+						'<div class="chip-row tax-chips" data-tax-full="' + esc(tax.slug) + '"></div>' +
 						'</div>' +
 						'<div class="new-term hidden" data-new-term="' + esc(tax.slug) + '">' +
 						'<input class="input" data-term-name="' + esc(tax.slug) + '" placeholder="نام ' + esc(tax.singular || tax.label) + '" />' +
@@ -537,7 +570,10 @@
 				: '') +
 
 			(!isPage
-				? '<div class="card"><div class="card-title">' + Icons.svg('tag', 18) + ' برچسب‌ها</div>' +
+				? '<div class="card"><div class="card-title">' + Icons.svg('tag', 18) + ' برچسب‌ها' +
+				(tags.length
+					? '<button type="button" class="link" id="toggle-tag-suggest">پیشنهادها</button>'
+					: '') + '</div>' +
 				'<div class="tag-input">' +
 				'<input class="input" id="tag-input" placeholder="برچسب بنویسید و Enter بزنید" list="tag-list" />' +
 				'<datalist id="tag-list">' + tags.map(function (tag) {
@@ -545,6 +581,12 @@
 				}).join('') + '</datalist>' +
 				'</div>' +
 				'<div class="chip-row" id="tag-chips" style="margin-top:8px"></div>' +
+				(tags.length
+					? '<div class="hidden" id="tag-suggest">' +
+						'<input class="input" id="tag-filter" placeholder="جست‌وجوی برچسب موجود…" style="margin:8px 0" />' +
+						'<div class="chip-row" id="tag-suggest-list"></div>' +
+						'</div>'
+					: '') +
 				'</div>'
 				: '') +
 
@@ -564,6 +606,13 @@
 			buildSiteFields(SITE_FIELDS, post.fields || {}) +
 			'</div>' +
 			'</div>' +
+			'<div class="card">' +
+			'<div class="card-title">' + Icons.svg('list', 18) + ' فیلدهای دلخواه' +
+			'<button type="button" class="link" id="add-custom-field">+ افزودن</button></div>' +
+			'<p class="tiny muted" style="margin-bottom:8px">همان «فیلدهای سفارشی» وردپرس؛ برای داده‌هایی که افزونه‌ها یا قالب شما می‌خوانند.</p>' +
+			'<div id="custom-fields"></div>' +
+			'</div>' +
+
 			'<div class="card">' +
 			'<div class="card-title">' + Icons.svg('file', 18) + ' خلاصه' +
 			'<span class="link" id="toggle-excerpt">' + (excerptOpen ? 'بستن' : 'نمایش') + '</span></div>' +
@@ -713,11 +762,300 @@
 					});
 				});
 
+				/**
+				 * درج HTML در محل نشانگر.
+				 *
+				 * @param {string} html تکه کد.
+				 */
+				function insertAtCursor(html) {
+					var start = bodyInput.selectionStart;
+					var end = bodyInput.selectionEnd;
+
+					bodyInput.setRangeText(html, start, end, 'end');
+					bodyInput.focus();
+					updateStats();
+					scheduleDraft();
+				}
+
+				/**
+				 * ساخت تگ تصویر برای محتوا.
+				 *
+				 * @param {object} media فایل.
+				 * @param {string} caption عنوان.
+				 * @returns {string}
+				 */
+				function figureHtml(media, caption) {
+					var src = media.url || media.sizes && media.sizes.large || media.thumb;
+					var alt = media.alt || media.title || '';
+
+					return '<figure class="sb-figure">' +
+						'<img src="' + esc(src) + '" alt="' + esc(alt) + '" loading="lazy" />' +
+						(caption ? '<figcaption>' + esc(caption) + '</figcaption>' : '') +
+						'</figure>';
+				}
+
+				/**
+				 * ساخت شبکه تصویرها.
+				 *
+				 * @param {Array}  items  فایل‌ها.
+				 * @param {string} layout single|grid2|grid3|grid4|gallery
+				 * @returns {string}
+				 */
+				function galleryHtml(items, layout) {
+					if (layout === 'single') {
+						return figureHtml(items[0], '');
+					}
+
+					if (layout === 'gallery') {
+						return '<div class="sb-gallery">' + items.map(function (item) {
+							return '<img src="' + esc(item.url || item.thumb) + '" alt="' + esc(item.alt || item.title || '') + '" loading="lazy" />';
+						}).join('') + '</div>';
+					}
+
+					var columns = layout === 'grid2' ? 2 : (layout === 'grid4' ? 4 : 3);
+
+					return '<div class="sb-grid sb-grid-' + columns + '">' + items.map(function (item) {
+						return '<figure><img src="' + esc(item.url || item.thumb) + '" alt="' + esc(item.alt || item.title || '') + '" loading="lazy" /></figure>';
+					}).join('') + '</div>';
+				}
+
+				/**
+				 * پنجره بازبینی تصویرها پیش از درج: برش و ویرایش هر کدام.
+				 *
+				 * @param {Array}  items  فایل‌ها.
+				 * @param {string} layout چیدمان.
+				 */
+				function reviewImages(items, layout) {
+					var list = items.slice();
+					var single = layout === 'single';
+
+					UI.sheet({
+						title: single ? 'درج تصویر' : 'درج ' + UI.num(items.length) + ' تصویر',
+						html:
+							'<div class="review-grid" id="rv-grid">' + list.map(function (item, index) {
+								return '<div class="review-item" data-review="' + index + '">' +
+									'<img src="' + esc(item.thumb || item.url) + '" alt="" />' +
+									'<button type="button" class="review-edit" data-edit-image="' + index + '">' + Icons.svg('pen', 13) + ' ویرایش</button>' +
+									'<button type="button" class="review-x" data-remove-image="' + index + '">×</button>' +
+									'</div>';
+							}).join('') + '</div>' +
+							(single
+								? '<div class="field" style="margin-top:12px"><label>توضیح زیر تصویر</label><input class="input" id="rv-caption" placeholder="اختیاری" /></div>'
+								: '') +
+							'<div class="row" style="gap:8px;margin-top:12px">' +
+							'<button type="button" class="btn btn-primary" id="rv-insert" style="flex:1">درج در متن</button>' +
+							'<button type="button" class="btn btn-ghost" id="rv-cancel">انصراف</button>' +
+							'</div>',
+						onMount: function (sheet, close) {
+							function paint() {
+								var grid = sheet.querySelector('#rv-grid');
+
+								if (!list.length) {
+									grid.innerHTML = '<div class="tiny muted">تصویری نمانده است.</div>';
+								} else {
+									grid.innerHTML = list.map(function (item, index) {
+										return '<div class="review-item">' +
+											'<img src="' + esc(item.thumb || item.url) + '" alt="" />' +
+											'<button type="button" class="review-edit" data-edit-image="' + index + '">' + Icons.svg('pen', 13) + ' ویرایش</button>' +
+											'<button type="button" class="review-x" data-remove-image="' + index + '">×</button>' +
+											'</div>';
+									}).join('');
+								}
+
+								bind();
+							}
+
+							function bind() {
+								sheet.querySelectorAll('[data-edit-image]').forEach(function (button) {
+									button.addEventListener('click', function () {
+										var index = Number(button.getAttribute('data-edit-image'));
+										var media = list[index];
+
+										if (!media) {
+											return;
+										}
+
+										ImageEditor.open(media, function (updated) {
+											if (updated) {
+												list[index] = updated;
+												paint();
+											}
+										});
+									});
+								});
+
+								sheet.querySelectorAll('[data-remove-image]').forEach(function (button) {
+									button.addEventListener('click', function () {
+										list.splice(Number(button.getAttribute('data-remove-image')), 1);
+										paint();
+									});
+								});
+							}
+
+							bind();
+
+							sheet.querySelector('#rv-cancel').addEventListener('click', close);
+
+							sheet.querySelector('#rv-insert').addEventListener('click', function () {
+								if (!list.length) {
+									close();
+									return;
+								}
+
+								var captionNode = sheet.querySelector('#rv-caption');
+								var caption = captionNode ? captionNode.value.trim() : '';
+
+								close();
+								insertAtCursor('\n' + (single ? figureHtml(list[0], caption) : galleryHtml(list, layout)) + '\n');
+							});
+						}
+					});
+				}
+
+				/**
+				 * انتخاب تصویرها و درج.
+				 *
+				 * @param {string} layout چیدمان.
+				 */
+				function insertImages(layout) {
+					var multi = layout !== 'single';
+
+					UI.pickMedia(function (picked) {
+						if (!picked) {
+							return;
+						}
+
+						var items = Array.isArray(picked) ? picked : [picked];
+
+						if (!items.length) {
+							return;
+						}
+
+						if (!multi) {
+							reviewImages([items[0]], 'single');
+							return;
+						}
+
+						reviewImages(items, layout);
+					}, { multi: multi, title: layout === 'single' ? 'انتخاب تصویر' : 'انتخاب تصویرها' });
+				}
+
+				/**
+				 * درج یک بلوک از کتابخانه.
+				 *
+				 * @param {string} slug نام بلوک.
+				 */
+				function insertBlock(slug) {
+					var blocks = {
+						paragraph: '\n<p>متن پاراگراف…</p>\n',
+						h2: '\n<h2>تیتر بخش</h2>\n',
+						h3: '\n<h3>زیرتیتر</h3>\n',
+						quote: '\n<blockquote>نقل قول…</blockquote>\n',
+						list: '\n<ul>\n<li>مورد اول</li>\n<li>مورد دوم</li>\n</ul>\n',
+						olist: '\n<ol>\n<li>مورد اول</li>\n<li>مورد دوم</li>\n</ol>\n',
+						code: '\n<pre><code>کد یا متن فنی…</code></pre>\n',
+						note: '\n<div class="sb-note">نکته مهم…</div>\n',
+						button: '\n<p><a class="sb-btn" href="https://">دکمه</a></p>\n',
+						divider: '\n<hr />\n',
+						table: '\n<table class="sb-table">\n<thead><tr><th>ستون ۱</th><th>ستون ۲</th><th>ستون ۳</th></tr></thead>\n<tbody>\n<tr><td>مقدار</td><td>مقدار</td><td>مقدار</td></tr>\n<tr><td>مقدار</td><td>مقدار</td><td>مقدار</td></tr>\n</tbody>\n</table>\n',
+						cols: '\n<div class="sb-cols sb-cols-2">\n<div>ستون اول…</div>\n<div>ستون دوم…</div>\n</div>\n',
+						embed: '\n<div class="sb-embed"><iframe src="https://www.youtube.com/embed/" title="ویدیو" loading="lazy" allowfullscreen></iframe></div>\n',
+						image: '',
+						gallery: '',
+						grid2: '',
+						grid3: '',
+						grid4: ''
+					};
+
+					if (slug === 'image') {
+						insertImages('single');
+						return;
+					}
+
+					if (slug === 'gallery' || slug === 'grid2' || slug === 'grid3' || slug === 'grid4') {
+						insertImages(slug);
+						return;
+					}
+
+					if (typeof blocks[slug] === 'string') {
+						insertAtCursor(blocks[slug]);
+					}
+				}
+
+				var BLOCK_GROUPS = [
+					{
+						title: 'متن',
+						items: [
+							{ slug: 'paragraph', label: 'پاراگراف', icon: 'headline' },
+							{ slug: 'h2', label: 'تیتر', icon: 'headline' },
+							{ slug: 'h3', label: 'زیرتیتر', icon: 'headline' },
+							{ slug: 'quote', label: 'نقل قول', icon: 'quotes' },
+							{ slug: 'list', label: 'فهرست', icon: 'list' },
+							{ slug: 'olist', label: 'فهرست شماره‌دار', icon: 'list' },
+							{ slug: 'note', label: 'نکته', icon: 'sparkle' },
+							{ slug: 'code', label: 'کد', icon: 'file' }
+						]
+					},
+					{
+						title: 'تصویر',
+						items: [
+							{ slug: 'image', label: 'یک تصویر', icon: 'image' },
+							{ slug: 'grid2', label: 'دو عکس کنار هم', icon: 'grid' },
+							{ slug: 'grid3', label: 'سه عکس کنار هم', icon: 'grid' },
+							{ slug: 'grid4', label: 'چهار عکس', icon: 'grid' },
+							{ slug: 'gallery', label: 'گالری', icon: 'image' }
+						]
+					},
+					{
+						title: 'ساختار',
+						items: [
+							{ slug: 'table', label: 'جدول', icon: 'grid' },
+							{ slug: 'cols', label: 'دو ستون', icon: 'grid' },
+							{ slug: 'embed', label: 'ویدیو / جای‌گذاری', icon: 'video' },
+							{ slug: 'button', label: 'دکمه', icon: 'link' },
+							{ slug: 'divider', label: 'خط جداکننده', icon: 'list' }
+						]
+					}
+				];
+
+				function openBlocks() {
+					UI.sheet({
+						title: 'افزودن بلوک',
+						html: BLOCK_GROUPS.map(function (group) {
+							return '<div class="block-group">' +
+								'<div class="field-group-title">' + esc(group.title) + '</div>' +
+								'<div class="block-grid">' + group.items.map(function (item) {
+									return '<button type="button" class="block-item" data-block="' + item.slug + '">' +
+										'<span class="block-ico">' + Icons.svg(item.icon, 19) + '</span>' +
+										'<span>' + esc(item.label) + '</span></button>';
+								}).join('') + '</div></div>';
+						}).join(''),
+						onMount: function (sheet, close) {
+							sheet.querySelectorAll('[data-block]').forEach(function (button) {
+								button.addEventListener('click', function () {
+									close();
+									insertBlock(button.getAttribute('data-block'));
+								});
+							});
+						}
+					});
+				}
+
 				function insert(kind) {
 					var start = bodyInput.selectionStart;
 					var end = bodyInput.selectionEnd;
 					var value = bodyInput.value;
 					var selected = value.slice(start, end);
+
+					if (kind === 'image') {
+						insertImages('single');
+						return;
+					}
+
+					if (kind === 'more') {
+						openBlocks();
+						return;
+					}
 
 					var wrap = {
 						bold: ['<strong>', '</strong>'],
@@ -726,37 +1064,8 @@
 						h3: ['\n<h3>', '</h3>\n'],
 						quote: ['\n<blockquote>', '</blockquote>\n'],
 						list: ['\n<ul>\n<li>', '</li>\n</ul>\n'],
-						link: ['<a href="https://">', '</a>'],
-						image: ['\n<figure><img src="', '" alt="" /><figcaption></figcaption></figure>\n']
+						link: ['<a href="https://">', '</a>']
 					};
-
-					if (kind === 'more') {
-						UI.sheet({
-							title: 'درج محتوا',
-							html: '<div class="chip-row">' + FORMATS.map(function (item) {
-								return '<button type="button" class="chip" data-format="' + item.slug + '">' + Icons.svg(item.icon, 16) + '<span>' + item.label + '</span></button>';
-							}).join('') + '</div>',
-							onMount: function (sheet, close) {
-								sheet.querySelectorAll('[data-format]').forEach(function (item) {
-									item.addEventListener('click', function () {
-										close();
-										var slug = item.getAttribute('data-format');
-										var format = FORMATS.filter(function (row) {
-											return row.slug === slug;
-										})[0];
-
-										if (format) {
-											bodyInput.setRangeText('\n' + format.html + '\n', start, end, 'end');
-											bodyInput.focus();
-											updateStats();
-											scheduleDraft();
-										}
-									});
-								});
-							}
-						});
-						return;
-					}
 
 					var pair = wrap[kind];
 
@@ -812,23 +1121,79 @@
 				}
 
 				/* --- دسته --- */
-				root.querySelectorAll('[data-tax-term]').forEach(function (button) {
-					button.addEventListener('click', function () {
-						var slug = button.getAttribute('data-tax-term');
-						var termId = Number(button.getAttribute('data-term-id'));
+				// چیپ‌های تازه (فهرست کامل یا ترم تازه) هم با همین کلیک مشترک کار می‌کنند.
+				root.addEventListener('click', function (event) {
+					var chip = event.target.closest('[data-tax-term]');
 
-						if (!chosenTax[slug]) {
-							chosenTax[slug] = [];
+					if (chip) {
+						toggleTaxTerm(chip, chip.getAttribute('data-tax-term'));
+					}
+				});
+
+				/* --- باز کردن فهرست کامل یک طبقه‌بندی --- */
+				function toggleTaxTerm(button, slug) {
+					var termId = Number(button.getAttribute('data-term-id'));
+
+					if (!chosenTax[slug]) {
+						chosenTax[slug] = [];
+					}
+
+					var index = chosenTax[slug].indexOf(termId);
+
+					if (index > -1) {
+						chosenTax[slug].splice(index, 1);
+					} else {
+						chosenTax[slug].push(termId);
+					}
+
+					// همه چیپ‌های همین ترم (در فهرست کوتاه و کامل) هم‌زمان هم‌رنگ شوند.
+					root.querySelectorAll('[data-tax-term="' + slug + '"][data-term-id="' + termId + '"]').forEach(function (chip) {
+						chip.classList.toggle('active', chosenTax[slug].indexOf(termId) > -1);
+					});
+
+					scheduleDraft();
+				}
+
+				root.querySelectorAll('[data-tax-more]').forEach(function (button) {
+					button.addEventListener('click', function () {
+						var slug = button.getAttribute('data-tax-more');
+						var panel = root.querySelector('[data-tax-all="' + slug + '"]');
+						var card = root.querySelector('[data-tax-card="' + slug + '"]');
+
+						if (!panel || !card) {
+							return;
 						}
 
-						var index = chosenTax[slug].indexOf(termId);
+						var open = panel.classList.toggle('hidden') === false;
+						button.textContent = open ? 'بستن' : 'همه';
 
-						if (index > -1) {
-							chosenTax[slug].splice(index, 1);
-							button.classList.remove('active');
-						} else {
-							chosenTax[slug].push(termId);
-							button.classList.add('active');
+						var tax = taxonomies.filter(function (row) {
+							return row.slug === slug;
+						})[0];
+
+						if (!open || !tax) {
+							return;
+						}
+
+						var full = root.querySelector('[data-tax-full="' + slug + '"]');
+						var filter = root.querySelector('[data-tax-filter="' + slug + '"]');
+
+						function paint() {
+							var term = filter ? filter.value.trim().toLowerCase() : '';
+
+							full.innerHTML = (tax.terms || []).filter(function (item) {
+								return !term || item.name.toLowerCase().indexOf(term) > -1;
+							}).map(function (item) {
+								return '<button type="button" class="chip ' + (chosenTax[slug] && chosenTax[slug].indexOf(item.id) > -1 ? 'active' : '') + '" ' +
+									'data-tax-term="' + esc(slug) + '" data-term-id="' + item.id + '">' + esc(item.name) + '</button>';
+							}).join('') || '<span class="tiny muted">چیزی پیدا نشد.</span>';
+						}
+
+						paint();
+
+						if (filter && !filter.dataset.bound) {
+							filter.dataset.bound = '1';
+							filter.addEventListener('input', UI.debounce(paint, 150));
 						}
 					});
 				});
@@ -893,17 +1258,6 @@
 								chip.setAttribute('data-term-id', String(created.id));
 								chip.textContent = created.name;
 								row.appendChild(chip);
-
-								chip.addEventListener('click', function () {
-									var index = chosenTax[slug].indexOf(Number(created.id));
-									if (index > -1) {
-										chosenTax[slug].splice(index, 1);
-										chip.classList.remove('active');
-									} else {
-										chosenTax[slug].push(Number(created.id));
-										chip.classList.add('active');
-									}
-								});
 							}
 
 							if (input) {
@@ -936,6 +1290,63 @@
 
 				/* --- برچسب --- */
 				var tagInput = root.querySelector('#tag-input');
+				var tagSuggest = root.querySelector('#tag-suggest');
+				var tagSuggestBtn = root.querySelector('#toggle-tag-suggest');
+				var tagFilter = root.querySelector('#tag-filter');
+				var tagSuggestList = root.querySelector('#tag-suggest-list');
+
+				function paintTagSuggest() {
+					if (!tagSuggestList) {
+						return;
+					}
+
+					var term = tagFilter ? tagFilter.value.trim().toLowerCase() : '';
+
+					var list = tags.filter(function (tag) {
+						return chosenTags.indexOf(tag.name) === -1 &&
+							(!term || tag.name.toLowerCase().indexOf(term) > -1);
+					}).slice(0, 60);
+
+					tagSuggestList.innerHTML = list.length
+						? list.map(function (tag) {
+							return '<button type="button" class="chip" data-suggest-tag="' + esc(tag.name) + '">' + esc(tag.name) +
+								(tag.count ? ' <span class="tiny muted">' + UI.num(tag.count) + '</span>' : '') + '</button>';
+						}).join('')
+						: '<span class="tiny muted">برچسب دیگری نیست.</span>';
+				}
+
+				if (tagSuggestBtn && tagSuggest) {
+					tagSuggestBtn.addEventListener('click', function () {
+						var open = tagSuggest.classList.toggle('hidden') === false;
+						tagSuggestBtn.textContent = open ? 'بستن' : 'پیشنهادها';
+
+						if (open) {
+							paintTagSuggest();
+						}
+					});
+
+					if (tagFilter) {
+						tagFilter.addEventListener('input', UI.debounce(paintTagSuggest, 150));
+					}
+
+					tagSuggest.addEventListener('click', function (event) {
+						var chip = event.target.closest('[data-suggest-tag]');
+
+						if (!chip) {
+							return;
+						}
+
+						var name = chip.getAttribute('data-suggest-tag');
+
+						if (chosenTags.indexOf(name) === -1) {
+							chosenTags.push(name);
+							renderTags();
+							paintTagSuggest();
+							scheduleDraft();
+						}
+					});
+				}
+
 				var tagChips = root.querySelector('#tag-chips');
 
 				function renderTags() {
@@ -1216,10 +1627,77 @@
 
 				bindFieldControls(root);
 
+				/* --- فیلدهای دلخواه --- */
+				var customList = root.querySelector('#custom-fields');
+				var customRows = Array.isArray(post.custom_fields) ? post.custom_fields.slice() : [];
+
+				function paintCustom() {
+					if (!customList) {
+						return;
+					}
+
+					if (!customRows.length) {
+						customList.innerHTML = '<div class="tiny muted">فیلد دلخواهی نیست.</div>';
+						return;
+					}
+
+					customList.innerHTML = customRows.map(function (row, index) {
+						return '<div class="custom-field-row" data-custom-row="' + index + '">' +
+							'<input class="input" data-custom-key="' + index + '" dir="ltr" placeholder="کلید" value="' + esc(row.key) + '" />' +
+							'<input class="input" data-custom-value="' + index + '" placeholder="مقدار" value="' + esc(row.value) + '" />' +
+							'<button type="button" class="btn btn-sm btn-ghost" data-custom-del="' + index + '">' + Icons.svg('trash', 14) + '</button>' +
+							'</div>';
+					}).join('');
+
+					customList.querySelectorAll('[data-custom-del]').forEach(function (button) {
+						button.addEventListener('click', function () {
+							customRows.splice(Number(button.getAttribute('data-custom-del')), 1);
+							paintCustom();
+							scheduleDraft();
+						});
+					});
+				}
+
+				paintCustom();
+
+				if (root.querySelector('#add-custom-field')) {
+					root.querySelector('#add-custom-field').addEventListener('click', function () {
+						customRows.push({ key: '', value: '' });
+						paintCustom();
+
+						var inputs = customList.querySelectorAll('[data-custom-key]');
+						var last = inputs[inputs.length - 1];
+
+						if (last) {
+							last.focus();
+						}
+					});
+				}
+
 				/* --- جمع‌آوری داده --- */
 				function collect() {
 					var value = bodyInput.value;
 					var fields = {};
+
+					// فیلدهای دلخواه از ورودی‌های روی صفحه خوانده می‌شوند.
+					var customFields = [];
+
+					if (customList) {
+						customList.querySelectorAll('[data-custom-row]').forEach(function (row) {
+							var keyNode = row.querySelector('[data-custom-key]');
+							var valueNode = row.querySelector('[data-custom-value]');
+							var key = keyNode ? keyNode.value.trim() : '';
+
+							if (!key) {
+								return;
+							}
+
+							customFields.push({
+								key: key,
+								value: valueNode ? valueNode.value : ''
+							});
+						});
+					}
 
 					// همه فیلدهای سایت، همان‌طور که در فرم نمایش داده شده‌اند.
 					root.querySelectorAll('[data-field]').forEach(function (node) {
@@ -1244,7 +1722,8 @@
 						taxonomies: chosenTax,
 						tags: chosenTags,
 						type: post.type || (global.__sbContentState && global.__sbContentState.type) || 'post',
-						fields: fields
+						fields: fields,
+						custom_fields: customFields
 					};
 				}
 

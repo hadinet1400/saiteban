@@ -172,6 +172,399 @@ class SB_Menus {
 	}
 
 	/**
+	 * ساخت منوی تازه.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function create_menu( $request ) {
+		if ( ! current_user_can( 'edit_theme_options' ) ) {
+			return SB_Auth::error( 'sb_forbidden', 'اجازه ساخت منو را ندارید.', 403 );
+		}
+
+		$name = sanitize_text_field( (string) $request->get_param( 'name' ) );
+
+		if ( '' === $name ) {
+			return SB_Auth::error( 'sb_no_name', 'نام منو را بنویسید.', 400 );
+		}
+
+		$menu_id = wp_create_nav_menu( $name );
+
+		if ( is_wp_error( $menu_id ) ) {
+			return $menu_id;
+		}
+
+		SB_Activity::log( 'menu_created', 'menu', (int) $menu_id, 'منوی تازه ساخته شد: ' . $name );
+
+		return rest_ensure_response( array( 'ok' => true, 'id' => (int) $menu_id, 'name' => $name ) );
+	}
+
+	/**
+	 * تغییر نام منو.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function rename_menu( $request ) {
+		if ( ! current_user_can( 'edit_theme_options' ) ) {
+			return SB_Auth::error( 'sb_forbidden', 'اجازه ویرایش منو را ندارید.', 403 );
+		}
+
+		$menu_id = (int) $request->get_param( 'menu_id' );
+		$name    = sanitize_text_field( (string) $request->get_param( 'name' ) );
+
+		if ( $menu_id <= 0 || '' === $name || ! wp_get_nav_menu_object( $menu_id ) ) {
+			return SB_Auth::error( 'sb_bad_menu', 'منو یا نام معتبر نیست.', 400 );
+		}
+
+		$result = wp_update_nav_menu_object( $menu_id, array( 'menu-name' => $name ) );
+
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		return rest_ensure_response( array( 'ok' => true, 'name' => $name ) );
+	}
+
+	/**
+	 * حذف منو.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function delete_menu( $request ) {
+		if ( ! current_user_can( 'edit_theme_options' ) ) {
+			return SB_Auth::error( 'sb_forbidden', 'اجازه حذف منو را ندارید.', 403 );
+		}
+
+		$menu_id = (int) $request->get_param( 'menu_id' );
+
+		if ( $menu_id <= 0 || ! wp_get_nav_menu_object( $menu_id ) ) {
+			return SB_Auth::error( 'sb_not_found', 'منو پیدا نشد.', 404 );
+		}
+
+		$result = wp_delete_nav_menu( $menu_id );
+
+		if ( is_wp_error( $result ) || ! $result ) {
+			return SB_Auth::error( 'sb_delete_failed', 'حذف منو ممکن نشد.', 500 );
+		}
+
+		SB_Activity::log( 'menu_deleted', 'menu', $menu_id, 'منو حذف شد' );
+
+		return rest_ensure_response( array( 'ok' => true ) );
+	}
+
+	/**
+	 * اتصال منو به جایگاه قالب.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function assign_location( $request ) {
+		if ( ! current_user_can( 'edit_theme_options' ) ) {
+			return SB_Auth::error( 'sb_forbidden', 'اجازه تغییر جایگاه منو را ندارید.', 403 );
+		}
+
+		$location = sanitize_key( (string) $request->get_param( 'location' ) );
+		$menu_id  = (int) $request->get_param( 'menu_id' );
+
+		$registered = array_keys( (array) get_registered_nav_menus() );
+
+		if ( ! in_array( $location, $registered, true ) ) {
+			return SB_Auth::error( 'sb_bad_location', 'این جایگاه در قالب وجود ندارد.', 400 );
+		}
+
+		$locations = (array) get_nav_menu_locations();
+
+		if ( $menu_id > 0 ) {
+			if ( ! wp_get_nav_menu_object( $menu_id ) ) {
+				return SB_Auth::error( 'sb_not_found', 'منو پیدا نشد.', 404 );
+			}
+
+			$locations[ $location ] = $menu_id;
+		} else {
+			unset( $locations[ $location ] );
+		}
+
+		set_theme_mod( 'nav_menu_locations', $locations );
+
+		return rest_ensure_response( array( 'ok' => true ) );
+	}
+
+	/**
+	 * ویرایش یک آیتم منو.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function update_item( $request ) {
+		if ( ! current_user_can( 'edit_theme_options' ) ) {
+			return SB_Auth::error( 'sb_forbidden', 'اجازه ویرایش منو را ندارید.', 403 );
+		}
+
+		$id   = (int) $request->get_param( 'item' );
+		$post = get_post( $id );
+
+		if ( ! $post || 'nav_menu_item' !== $post->post_type ) {
+			return SB_Auth::error( 'sb_not_found', 'آیتم منو پیدا نشد.', 404 );
+		}
+
+		$menu_id = (int) get_post_meta( $id, '_menu_item_menu_id', true );
+		$menu_id = $menu_id > 0 ? $menu_id : (int) $post->post_parent;
+
+		$args = array(
+			'menu-item-title'  => sanitize_text_field( (string) $request->get_param( 'title' ) ),
+			'menu-item-url'    => esc_url_raw( (string) $request->get_param( 'url' ) ),
+			'menu-item-status' => 'publish',
+		);
+
+		if ( $request->has_param( 'parent' ) ) {
+			$args['menu-item-parent-id'] = (int) $request->get_param( 'parent' );
+		}
+
+		$result = wp_update_nav_menu_item( $menu_id, $id, $args );
+
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		return rest_ensure_response( array( 'ok' => true, 'id' => $id ) );
+	}
+
+	/**
+	 * جابه‌جایی آیتم منو (بالا/پایین).
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function move_item( $request ) {
+		if ( ! current_user_can( 'edit_theme_options' ) ) {
+			return SB_Auth::error( 'sb_forbidden', 'اجازه ویرایش منو را ندارید.', 403 );
+		}
+
+		$id      = (int) $request->get_param( 'item' );
+		$dir     = 'down' === (string) $request->get_param( 'direction' ) ? 1 : -1;
+		$post    = get_post( $id );
+
+		if ( ! $post || 'nav_menu_item' !== $post->post_type ) {
+			return SB_Auth::error( 'sb_not_found', 'آیتم منو پیدا نشد.', 404 );
+		}
+
+		$menu_id = (int) get_post_meta( $id, '_menu_item_menu_id', true );
+		$items   = wp_get_nav_menu_items( $menu_id );
+
+		if ( ! is_array( $items ) ) {
+			return SB_Auth::error( 'sb_no_items', 'آیتم‌های منو خوانده نشد.', 400 );
+		}
+
+		$order = array();
+
+		foreach ( $items as $item ) {
+			$order[] = (int) $item->ID;
+		}
+
+		$index = array_search( $id, $order, true );
+
+		if ( false === $index ) {
+			return SB_Auth::error( 'sb_not_found', 'آیتم در این منو نیست.', 404 );
+		}
+
+		$target = $index + $dir;
+
+		if ( $target < 0 || $target >= count( $order ) ) {
+			return rest_ensure_response( array( 'ok' => true, 'moved' => false ) );
+		}
+
+		// جابه‌جایی در فهرست و بازنویسی ترتیب.
+		$swap = $order[ $target ];
+		$order[ $target ] = $id;
+		$order[ $index ]  = $swap;
+
+		foreach ( $order as $position => $item_id ) {
+			wp_update_post(
+				array(
+					'ID'         => $item_id,
+					'menu_order' => $position,
+				)
+			);
+		}
+
+		return rest_ensure_response( array( 'ok' => true, 'moved' => true ) );
+	}
+
+	/**
+	 * افزودن ویجت تازه به یک ناحیه.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function add_widget( $request ) {
+		if ( ! current_user_can( 'edit_theme_options' ) ) {
+			return SB_Auth::error( 'sb_forbidden', 'اجازه تغییر ویجت‌ها را ندارید.', 403 );
+		}
+
+		$type    = sanitize_key( (string) $request->get_param( 'type' ) );
+		$sidebar = sanitize_key( (string) $request->get_param( 'sidebar' ) );
+		$title   = sanitize_text_field( (string) $request->get_param( 'title' ) );
+
+		$options = self::widget_types();
+
+		if ( ! isset( $options[ $type ] ) ) {
+			return SB_Auth::error( 'sb_bad_widget', 'این نوع ویجت پشتیبانی نمی‌شود.', 400 );
+		}
+
+		$sidebars = wp_get_sidebars_widgets();
+
+		if ( '' === $sidebar || ! isset( $sidebars[ $sidebar ] ) ) {
+			return SB_Auth::error( 'sb_bad_sidebar', 'این ناحیه ویجت وجود ندارد.', 400 );
+		}
+
+		$option = get_option( 'widget_' . $type, array() );
+		$option = is_array( $option ) ? $option : array();
+
+		$next = 1;
+
+		foreach ( array_keys( $option ) as $key ) {
+			if ( is_numeric( $key ) ) {
+				$next = max( $next, (int) $key + 1 );
+			}
+		}
+
+		$option[ $next ] = array( 'title' => $title );
+		$option['_multiwidget'] = 1;
+
+		update_option( 'widget_' . $type, $option );
+
+		$widget_id = $type . '-' . $next;
+
+		$sidebars[ $sidebar ][] = $widget_id;
+		wp_set_sidebars_widgets( $sidebars );
+
+		SB_Activity::log( 'widget_added', 'widget', 0, 'ویجت اضافه شد: ' . $type );
+
+		return rest_ensure_response( array( 'ok' => true, 'widget' => $widget_id ) );
+	}
+
+	/**
+	 * حذف ویجت از همه نواحی و پاک‌کردن تنظیماتش.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function delete_widget( $request ) {
+		if ( ! current_user_can( 'edit_theme_options' ) ) {
+			return SB_Auth::error( 'sb_forbidden', 'اجازه تغییر ویجت‌ها را ندارید.', 403 );
+		}
+
+		$widget_id = sanitize_text_field( (string) $request->get_param( 'widget' ) );
+
+		if ( '' === $widget_id ) {
+			return SB_Auth::error( 'sb_bad_widget', 'شناسه ویجت لازم است.', 400 );
+		}
+
+		$sidebars = wp_get_sidebars_widgets();
+
+		foreach ( $sidebars as $key => $list ) {
+			if ( ! is_array( $list ) ) {
+				continue;
+			}
+
+			$sidebars[ $key ] = array_values( array_diff( $list, array( $widget_id ) ) );
+		}
+
+		wp_set_sidebars_widgets( $sidebars );
+
+		// پاک‌کردن تنظیمات نمونه ویجت.
+		if ( preg_match( '/^(.+)-(\d+)$/', $widget_id, $matches ) ) {
+			$base  = $matches[1];
+			$index = (int) $matches[2];
+			$opt   = get_option( 'widget_' . $base, array() );
+
+			if ( is_array( $opt ) && isset( $opt[ $index ] ) ) {
+				unset( $opt[ $index ] );
+				update_option( 'widget_' . $base, $opt );
+			}
+		}
+
+		return rest_ensure_response( array( 'ok' => true ) );
+	}
+
+	/**
+	 * تغییر عنوان یک ویجت.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function update_widget( $request ) {
+		if ( ! current_user_can( 'edit_theme_options' ) ) {
+			return SB_Auth::error( 'sb_forbidden', 'اجازه تغییر ویجت‌ها را ندارید.', 403 );
+		}
+
+		$widget_id = sanitize_text_field( (string) $request->get_param( 'widget' ) );
+		$title     = sanitize_text_field( (string) $request->get_param( 'title' ) );
+
+		if ( ! preg_match( '/^(.+)-(\d+)$/', $widget_id, $matches ) ) {
+			return SB_Auth::error( 'sb_bad_widget', 'شناسه ویجت معتبر نیست.', 400 );
+		}
+
+		$base  = $matches[1];
+		$index = (int) $matches[2];
+		$opt   = get_option( 'widget_' . $base, array() );
+		$opt   = is_array( $opt ) ? $opt : array();
+
+		if ( ! isset( $opt[ $index ] ) || ! is_array( $opt[ $index ] ) ) {
+			$opt[ $index ] = array();
+		}
+
+		$opt[ $index ]['title'] = $title;
+
+		update_option( 'widget_' . $base, $opt );
+
+		return rest_ensure_response( array( 'ok' => true ) );
+	}
+
+	/**
+	 * عنوان ذخیره‌شده یک ویجت.
+	 *
+	 * @param string $widget_id شناسه.
+	 * @return string
+	 */
+	private static function widget_title( $widget_id ) {
+		if ( ! preg_match( '/^(.+)-(\d+)$/', $widget_id, $matches ) ) {
+			return '';
+		}
+
+		$opt = get_option( 'widget_' . $matches[1], array() );
+		$idx = (int) $matches[2];
+
+		if ( is_array( $opt ) && isset( $opt[ $idx ] ) && is_array( $opt[ $idx ] ) && isset( $opt[ $idx ]['title'] ) ) {
+			return (string) $opt[ $idx ]['title'];
+		}
+
+		return '';
+	}
+
+	/**
+	 * انواع ویجت قابل افزودن از اپ.
+	 *
+	 * @return array
+	 */
+	private static function widget_types() {
+		return array(
+			'text'         => 'متن / HTML',
+			'search'       => 'جست‌وجو',
+			'recent-posts' => 'آخرین نوشته‌ها',
+			'categories'   => 'دسته‌ها',
+			'archives'     => 'آرشیو',
+			'tag_cloud'    => 'ابر برچسب‌ها',
+			'nav_menu'     => 'منوی سفارشی',
+			'pages'        => 'برگه‌ها',
+			'calendar'     => 'تقویم',
+			'meta'         => 'متا',
+		);
+	}
+
+	/**
 	 * فهرست نواحی ویجت و ویجت‌های هر ناحیه.
 	 *
 	 * @param WP_REST_Request $request درخواست.
@@ -201,6 +594,7 @@ class SB_Menus {
 					'id'    => (string) $widget_id,
 					'name'  => wp_strip_all_tags( (string) $name ),
 					'type'  => isset( $wp_registered_widgets[ $widget_id ]['id_base'] ) ? (string) $wp_registered_widgets[ $widget_id ]['id_base'] : '',
+					'title' => self::widget_title( (string) $widget_id ),
 					'empty' => ! $callback,
 				);
 			}
@@ -243,10 +637,17 @@ class SB_Menus {
 			);
 		}
 
+		$types = array();
+
+		foreach ( self::widget_types() as $slug => $label ) {
+			$types[] = array( 'slug' => $slug, 'label' => $label );
+		}
+
 		return rest_ensure_response(
 			array(
 				'sidebars' => $sidebars,
 				'inactive' => $inactive,
+				'types'    => $types,
 				'can_edit' => current_user_can( 'edit_theme_options' ),
 			)
 		);

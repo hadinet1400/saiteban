@@ -152,7 +152,6 @@
 
 	UI.sheet = function (options) {
 		var host = document.getElementById('sheet-host');
-		var previous = host.innerHTML;
 		var backdrop = document.createElement('div');
 		backdrop.className = 'sheet-backdrop';
 
@@ -186,7 +185,14 @@
 			}
 
 			backdrop.remove();
-			host.innerHTML = previous;
+
+			// فقط وقتی آخرین پنجره بسته شد، میزبان خالی می‌شود.
+			// بازگرداندن innerHTML قبلی باعث می‌شد پنجره زیرین با HTML
+			// تازه بازسازی شود و همه شنونده‌های کلیکش از بین بروند
+			// (مثلاً بعد از بستن ابزار برش، دکمه «درج در متن» بی‌اثر می‌شد).
+			if (!host.querySelector('.sheet-backdrop')) {
+				host.innerHTML = '';
+			}
 
 			if (typeof options.onClose === 'function') {
 				options.onClose();
@@ -219,9 +225,12 @@
 	UI.pickMedia = function (callback, options) {
 		options = options || {};
 
+		var multi = Boolean(options.multi);
+		var chosen = [];
+
 		var finished = false;
 		var shell = UI.sheet({
-			title: options.title || 'انتخاب تصویر',
+			title: options.title || (multi ? 'انتخاب تصویرها' : 'انتخاب تصویر'),
 			html:
 				'<div class="media-picker">' +
 				'<div class="row" style="gap:8px;align-items:center;margin-bottom:10px">' +
@@ -229,12 +238,20 @@
 				'<button type="button" class="btn btn-sm" id="mp-upload" title="آپلود تصویر">آپلود</button>' +
 				'</div>' +
 				'<div id="mp-list">' + UI.loading('در حال بارگذاری تصاویر…') + '</div>' +
+				(multi
+					? '<div class="row" style="gap:8px;margin-top:10px">' +
+						'<button type="button" class="btn btn-primary" id="mp-done" style="flex:1" disabled>افزودن</button>' +
+						'<span class="tiny muted" id="mp-count">۰ انتخاب</span>' +
+						'</div>'
+					: '') +
 				'<input type="file" id="mp-file" accept="image/*" class="hidden" />' +
 				'</div>',
 			onMount: function (root, close) {
 				var list = root.querySelector('#mp-list');
 				var search = root.querySelector('#mp-search');
 				var file = root.querySelector('#mp-file');
+				var doneBtn = root.querySelector('#mp-done');
+				var countLabel = root.querySelector('#mp-count');
 				var cache = [];
 
 				function pick(media) {
@@ -244,6 +261,18 @@
 					finished = true;
 					close();
 					callback(media || null);
+				}
+
+				function syncCount() {
+					if (!doneBtn) {
+						return;
+					}
+
+					doneBtn.disabled = chosen.length === 0;
+					doneBtn.textContent = chosen.length ? 'افزودن ' + UI.num(chosen.length) + ' تصویر' : 'افزودن';
+					if (countLabel) {
+						countLabel.textContent = UI.num(chosen.length) + ' انتخاب';
+					}
 				}
 
 				function render(items) {
@@ -256,8 +285,11 @@
 
 					list.innerHTML = '<div class="media-grid">' + items.map(function (item) {
 						var src = item.thumb || item.url || UI.placeholder;
-						return '<button type="button" class="media-item" data-pick="' + Number(item.id) + '">' +
+						var active = chosen.some(function (row) { return Number(row.id) === Number(item.id); });
+
+						return '<button type="button" class="media-item' + (active ? ' picked' : '') + '" data-pick="' + Number(item.id) + '">' +
 							'<img src="' + UI.esc(src) + '" alt="' + UI.esc(item.title || '') + '" loading="lazy" />' +
+							(active ? '<span class="pick-badge">' + Icons.svg('check', 14) + '</span>' : '') +
 							'</button>';
 					}).join('') + '</div>';
 				}
@@ -294,8 +326,55 @@
 						return Number(row.id) === id;
 					})[0];
 
-					pick(media || null);
+					if (!media) {
+						return;
+					}
+
+					if (!multi) {
+						pick(media);
+						return;
+					}
+
+					var index = -1;
+
+					for (var i = 0; i < chosen.length; i++) {
+						if (Number(chosen[i].id) === id) {
+							index = i;
+							break;
+						}
+					}
+
+					if (index > -1) {
+						chosen.splice(index, 1);
+						target.classList.remove('picked');
+						var badge = target.querySelector('.pick-badge');
+						if (badge) {
+							badge.remove();
+						}
+					} else {
+						chosen.push(media);
+						target.classList.add('picked');
+						target.insertAdjacentHTML('beforeend', '<span class="pick-badge">' + Icons.svg('check', 14) + '</span>');
+					}
+
+					syncCount();
 				});
+
+				if (doneBtn) {
+					doneBtn.addEventListener('click', function () {
+						if (!chosen.length) {
+							return;
+						}
+
+						if (finished) {
+							return;
+						}
+
+						finished = true;
+						close();
+						callback(chosen.slice());
+					});
+				}
 
 				root.querySelector('#mp-upload').addEventListener('click', function () {
 					file.click();
@@ -310,6 +389,14 @@
 
 					API.upload('/media', file.files[0], { title: 'تصویر' }).then(function (media) {
 						UI.toast('عکس آپلود شد', 'ok');
+
+						if (multi) {
+							chosen.push(media);
+							syncCount();
+							load(search.value.trim());
+							return;
+						}
+
 						pick(media);
 					}).catch(function (error) {
 						UI.toast(error.message, 'err');
