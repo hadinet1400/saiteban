@@ -1,10 +1,14 @@
 name: Release
 
-# با زدن تگ v* (مثلاً v1.1.0) بسته نصبی ساخته و به Releases اضافه می‌شود.
+# بررسی و ساخت بسته افزونه، جدا از انتشار.
+#
+# چرا دیگر با تگ اجرا نمی‌شود؟
+# پیش‌تر هم این فایل و هم android.yml با زدن تگ اجرا می‌شدند. هر دو یک
+# Release می‌ساختند و هر کدام فایل‌های خودش را می‌گذاشت؛ نتیجه این بود که
+# آخرین اجرا فایل‌های دیگری را پاک می‌کرد (APK از انتشار حذف می‌شد و بسته
+# افزونه APK نسخه قبلی را داخل خودش داشت). حالا تنها android.yml منتشر
+# می‌کند و این فایل فقط دستی برای بررسی و ساخت بسته اجرا می‌شود.
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
 
 permissions:
@@ -66,22 +70,9 @@ jobs:
           unzip -l dist/saiteban.zip | grep -q "saiteban/app/index.html" || { echo "اپ داخل بسته نیست"; exit 1; }
           echo "بسته سالم است."
 
-      - name: Create release
-        uses: softprops/action-gh-release@v2
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: سایت‌بان ${{ steps.meta.outputs.version }}
-          tag_name: ${{ github.ref_name }}
-          draft: false
-          prerelease: false
-          generate_release_notes: true
-          body: |
-            **سایت‌بان ${{ steps.meta.outputs.version }}**
-
-            فایل `saiteban.zip` را از بخش Assets دانلود کنید و در وردپرس نصب کنید:
-            افزونه‌ها → افزودن → بارگذاری افزونه.
-
-            اپلیکیشن داخل همین بسته است و بعد از فعال‌سازی، از آدرس
-            `https://دامنه-شما/saiteban/` روی گوشی باز و نصب می‌شود.
-
-            راهنمای کامل: `docs/01-نصب-و-اتصال.md`
-          files: dist/saiteban.zip
+          name: saiteban-plugin
+          path: dist/saiteban.zip
+          retention-days: 30
