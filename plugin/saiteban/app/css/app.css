@@ -1517,6 +1517,7 @@ html[data-theme="dark"] {
 }
 
 .post-card {
+	position: relative;
 	display: flex;
 	gap: 12px;
 	padding: 11px;

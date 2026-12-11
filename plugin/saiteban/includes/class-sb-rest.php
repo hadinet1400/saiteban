@@ -52,12 +52,16 @@ class SB_REST {
 			array( 'POST', '/posts', array( 'SB_Content', 'store' ), 'write', 'content' ),
 			array( 'PUT', '/posts/(?P<id>\d+)', array( 'SB_Content', 'update' ), 'write', 'content' ),
 			array( 'DELETE', '/posts/(?P<id>\d+)', array( 'SB_Content', 'destroy' ), 'write', 'content' ),
+			array( 'POST', '/posts/(?P<id>\d+)/restore', array( 'SB_Content', 'restore' ), 'write', 'content' ),
+			array( 'GET', '/posts/(?P<id>\d+)/revisions', array( 'SB_Content', 'revisions' ), 'read', 'content' ),
+			array( 'POST', '/posts/(?P<id>\d+)/revisions/(?P<revision>\d+)/restore', array( 'SB_Content', 'restore_revision' ), 'write', 'content' ),
 			array( 'GET', '/terms', array( 'SB_Content', 'terms' ), 'read', 'content' ),
 			array( 'GET', '/types', array( 'SB_Content', 'types' ), 'read', 'content' ),
 			array( 'GET', '/taxonomies', array( 'SB_Content', 'taxonomies' ), 'read', 'content' ),
 			array( 'POST', '/terms', array( 'SB_Content', 'create_term' ), 'write', 'content' ),
 			array( 'DELETE', '/terms/(?P<term>\d+)', array( 'SB_Content', 'delete_term' ), 'write', 'content' ),
 			array( 'GET', '/fields', array( 'SB_Content', 'fields' ), 'read', 'content' ),
+			array( 'GET', '/page-options', array( 'SB_Content', 'page_options' ), 'read', 'content' ),
 
 			// رسانه.
 			array( 'GET', '/media', array( 'SB_Media', 'index' ), 'read', 'media' ),
@@ -352,7 +356,24 @@ class SB_REST {
 	 * @return WP_REST_Response
 	 */
 	public static function stats_visits( $request ) {
-		return rest_ensure_response( SB_Stats::visits() );
+		$data = SB_Stats::visits();
+
+		// فهرست منابع آماری که روی سایت پیدا شده؛ برای صفحه سلامت و
+		// توضیح اینکه عدد از کجا آمده است.
+		if ( class_exists( 'SB_Analytics' ) ) {
+			$sources = array();
+
+			foreach ( SB_Analytics::sources() as $source ) {
+				$sources[] = array(
+					'slug'  => $source['slug'],
+					'label' => $source['label'],
+				);
+			}
+
+			$data['sources'] = $sources;
+		}
+
+		return rest_ensure_response( $data );
 	}
 
 	/**

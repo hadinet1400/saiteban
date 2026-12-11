@@ -150,6 +150,25 @@
 		}, 2600);
 	};
 
+	// پنجره‌های باز، از قدیمی به تازه. دکمه برگشت اول تازه‌ترین را می‌بندد.
+	UI.sheetStack = [];
+
+	/**
+	 * بستن تازه‌ترین پنجره باز.
+	 *
+	 * @returns {boolean} درست اگر پنجره‌ای بسته شد.
+	 */
+	UI.closeTopSheet = function () {
+		var top = UI.sheetStack[UI.sheetStack.length - 1];
+
+		if (!top || typeof top.close !== 'function') {
+			return false;
+		}
+
+		top.close();
+		return true;
+	};
+
 	UI.sheet = function (options) {
 		var host = document.getElementById('sheet-host');
 		var backdrop = document.createElement('div');
@@ -186,6 +205,12 @@
 
 			backdrop.remove();
 
+			var stackIndex = UI.sheetStack.indexOf(api);
+
+			if (stackIndex > -1) {
+				UI.sheetStack.splice(stackIndex, 1);
+			}
+
 			// فقط وقتی آخرین پنجره بسته شد، میزبان خالی می‌شود.
 			// بازگرداندن innerHTML قبلی باعث می‌شد پنجره زیرین با HTML
 			// تازه بازسازی شود و همه شنونده‌های کلیکش از بین بروند
@@ -205,11 +230,15 @@
 			}
 		});
 
+		var api = { close: close, element: sheet };
+
+		UI.sheetStack.push(api);
+
 		if (typeof options.onMount === 'function') {
 			cleanup = options.onMount(sheet, close);
 		}
 
-		return { close: close, element: sheet };
+		return api;
 	};
 
 	/**

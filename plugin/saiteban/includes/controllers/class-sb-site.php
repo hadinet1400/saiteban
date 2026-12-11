@@ -219,6 +219,28 @@ class SB_Site {
 			'large_size_w'     => (int) get_option( 'large_size_w', 1024 ),
 			'large_size_h'     => (int) get_option( 'large_size_h', 1024 ),
 
+			// نوشتن.
+			'default_category'    => (int) get_option( 'default_category' ),
+			'default_post_format' => (string) get_option( 'default_post_format' ),
+			'default_ping_status' => (string) get_option( 'default_ping_status', 'open' ),
+			'categories'          => array_map(
+				static function ( $term ) {
+					return array( 'id' => (int) $term->term_id, 'name' => $term->name );
+				},
+				(array) get_terms( array( 'taxonomy' => 'category', 'hide_empty' => false, 'number' => 300 ) )
+			),
+			'formats'             => array(
+				array( 'value' => '', 'label' => 'استاندارد' ),
+				array( 'value' => 'aside', 'label' => 'یادداشت' ),
+				array( 'value' => 'gallery', 'label' => 'گالری' ),
+				array( 'value' => 'link', 'label' => 'پیوند' ),
+				array( 'value' => 'image', 'label' => 'تصویر' ),
+				array( 'value' => 'quote', 'label' => 'نقل قول' ),
+				array( 'value' => 'status', 'label' => 'وضعیت' ),
+				array( 'value' => 'video', 'label' => 'ویدیو' ),
+				array( 'value' => 'audio', 'label' => 'صدا' ),
+			),
+
 			'editable'         => array(
 				'title', 'tagline', 'posts_per_page', 'comments_open', 'users_can_register',
 				'default_role', 'front_page_id', 'date_format', 'time_format', 'admin_email',
@@ -351,6 +373,27 @@ class SB_Site {
 			$order = 'desc' === (string) $request->get_param( 'comment_order' ) ? 'desc' : 'asc';
 			update_option( 'comment_order', $order );
 			$changes[] = 'ترتیب دیدگاه‌ها';
+		}
+
+		if ( $request->has_param( 'default_category' ) ) {
+			$cat_id = (int) $request->get_param( 'default_category' );
+
+			if ( $cat_id > 0 && 'category' === get_term( $cat_id )->taxonomy ) {
+				update_option( 'default_category', $cat_id );
+				$changes[] = 'دسته پیش‌فرض';
+			}
+		}
+
+		if ( $request->has_param( 'default_post_format' ) ) {
+			$format = sanitize_key( (string) $request->get_param( 'default_post_format' ) );
+			update_option( 'default_post_format', $format );
+			$changes[] = 'قالب پیش‌فرض نوشته';
+		}
+
+		if ( $request->has_param( 'default_ping_status' ) ) {
+			$ping = 'closed' === (string) $request->get_param( 'default_ping_status' ) ? 'closed' : 'open';
+			update_option( 'default_ping_status', $ping );
+			$changes[] = 'وضعیت پیوندها';
 		}
 
 		foreach ( array( 'thumbnail_size_w', 'thumbnail_size_h', 'medium_size_w', 'medium_size_h', 'large_size_w', 'large_size_h' ) as $size_key ) {

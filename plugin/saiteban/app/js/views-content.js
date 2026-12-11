@@ -55,7 +55,8 @@
 			{ slug: 'publish', label: 'منتشرشده' },
 			{ slug: 'draft', label: 'پیش‌نویس' },
 			{ slug: 'pending', label: 'در انتظار' },
-			{ slug: 'future', label: 'زمان‌بندی' }
+			{ slug: 'future', label: 'زمان‌بندی' },
+			{ slug: 'trash', label: 'زباله‌دان' }
 		];
 
 		var isPage = contentState.type === 'page';
@@ -105,6 +106,9 @@
 				}
 
 				return '<article class="post-card" data-post="' + post.id + '">' +
+					(post.status === 'trash'
+						? '<button type="button" class="btn btn-sm btn-primary" data-restore-post="' + post.id + '" style="position:absolute;top:8px;inset-inline-end:8px;z-index:2">بازگردانی</button>'
+						: '') +
 					'<div class="post-card-thumb">' +
 					(post.featured
 						? '<img src="' + UI.esc(post.featured) + '" alt="" loading="lazy" />'
@@ -171,8 +175,29 @@
 				}, 500));
 
 				root.querySelectorAll('[data-post]').forEach(function (item) {
-					item.addEventListener('click', function () {
+					item.addEventListener('click', function (event) {
+						// دکمه بازگردانی نباید ویرایشگر را باز کند.
+						if (event.target.closest('[data-restore-post]')) {
+							return;
+						}
+
 						App.go('content/' + item.getAttribute('data-post'));
+					});
+				});
+
+				root.querySelectorAll('[data-restore-post]').forEach(function (button) {
+					button.addEventListener('click', async function (event) {
+						event.stopPropagation();
+						button.disabled = true;
+
+						try {
+							await API.post('/posts/' + button.getAttribute('data-restore-post') + '/restore', {});
+							UI.toast('بازگردانده شد', 'ok');
+							App.go('content', true);
+						} catch (error) {
+							UI.toast(error.message, 'err');
+							button.disabled = false;
+						}
 					});
 				});
 
@@ -207,9 +232,9 @@
 		var items = data.items || [];
 
 		var html =
-			'<div class="search"><input class="input" id="media-search" placeholder="جست‌وجوی فایل" value="' + UI.esc(mediaState.search) + '" /></div>' +
-			'<button class="btn btn-primary btn-block" id="upload-media" style="margin-bottom:12px">📷 آپلود عکس</button>' +
-			'<input type="file" id="media-file" accept="image/*" class="hidden" />';
+			'<button class="btn btn-primary btn-block" id="upload-media" style="margin-bottom:10px">' + Icons.svg('plus', 16) + ' آپلود عکس</button>' +
+			'<input type="file" id="media-file" accept="image/*" class="hidden" />' +
+			'<div class="search"><input class="input" id="media-search" placeholder="جست‌وجوی فایل" value="' + UI.esc(mediaState.search) + '" /></div>';
 
 		if (!items.length) {
 			html += UI.empty('🖼', 'فایلی وجود ندارد.');

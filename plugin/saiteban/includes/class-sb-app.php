@@ -207,6 +207,12 @@ class SB_App {
 			exit;
 		}
 
+		if ( 'apk' === $ext ) {
+			while ( ob_get_level() > 0 ) {
+				@ob_end_clean(); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			}
+		}
+
 		readfile( $file );
 		exit;
 	}
@@ -260,6 +266,12 @@ class SB_App {
 		if ( ! $handle ) {
 			return false;
 		}
+
+		// هر بافر باقی‌مانده پاک شود تا بایت‌های فایل بدون تغییر برسند.
+		while ( ob_get_level() > 0 ) {
+			@ob_end_clean(); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		}
+
 
 		fseek( $handle, $start );
 		$remaining = $end - $start + 1;
@@ -343,6 +355,15 @@ class SB_App {
 		header( 'Referrer-Policy: no-referrer' );
 
 		if ( 'apk' === $ext ) {
+			// فایل نصب نباید فشرده یا بافر شود؛ اگر حتی یک بایت کم یا زیاد
+			// شود، اندروید فایل را معیوب می‌بیند و «در حال نصب» گیر می‌کند.
+			@ini_set( 'zlib.output_compression', 'Off' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.PHP.IniSet.Risky
+			@ini_set( 'output_buffering', 'Off' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.PHP.IniSet.Risky
+
+			while ( ob_get_level() > 0 ) {
+				@ob_end_clean(); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			}
+
 			// نوع محتوای درست تا مرورگر و نصب‌کننده فایل را APK بشناسند.
 			header( 'Content-Type: application/vnd.android.package-archive' );
 			header( 'Content-Disposition: attachment; filename="' . $name . '"' );

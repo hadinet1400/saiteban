@@ -104,6 +104,7 @@ const routes = {
 	},
 	'/posts': { items: [], total: 0, pages: 1, page: 1 },
 	'/fields': { items: [] },
+	'/page-options': { pages: [{ id: 20, title: 'درباره', parent: 0 }], templates: [{ value: 'full-width.php', label: 'تمام‌عرض' }] },
 	'/site/settings': {
 		title: 'سایت نمونه', tagline: 'تست', admin_email: 'a@b.c', url: BASE,
 		timezone: 'Asia/Tehran', date_format: 'Y/m/d', language: 'fa_IR',
@@ -280,6 +281,29 @@ function check(label, condition) {
 		}
 	}
 
+	console.log('دکمه برگشت و جای جست‌وجو:');
+	var imageBtn = app.querySelector('[data-insert="image"]');
+	if (imageBtn) {
+		imageBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
+		await wait(250);
+		check('پنجره تصویر باز شد', !!doc.querySelector('#sheet-host .sheet-backdrop'));
+		check('برگشت اول پنجره را می‌بندد', window.__sbHardwareBack() === '1');
+		await wait(150);
+		check('پنجره بعد از برگشت بسته شد', !doc.querySelector('#sheet-host .sheet-backdrop'));
+		check('برگشت دوم مسیر را عوض می‌کند', window.__sbHardwareBack() === '0');
+	}
+
+	var taxMore = app.querySelector('[data-tax-more]');
+	if (taxMore) {
+		taxMore.dispatchEvent(new window.Event('click', { bubbles: true }));
+		await wait(200);
+		var card = app.querySelector('[data-tax-card="category"]');
+		var searchBox = card ? card.querySelector('[data-tax-filter]') : null;
+		var shortChips = card ? card.querySelector('[data-tax-chips]') : null;
+		check('جست‌وجو بالای فهرست است', !!searchBox && card.firstElementChild.nextElementSibling === searchBox.parentNode);
+		check('فهرست کوتاه هنگام باز شدن پنهان می‌شود', !!shortChips && shortChips.classList.contains('hidden'));
+	}
+
 	console.log('متن نوشته و حالت HTML:');
 	await go('#/content');
 	await go('#/content/5');
@@ -369,6 +393,21 @@ function check(label, condition) {
 	check('تاکسونومی دسته هم آمد', app.querySelector('[data-tax-term="category"]') !== null);
 	check('دکمه ساخت ترم تازه هست', !!app.querySelector('[data-add-term="genre"]'));
 
+	console.log('دکمه افزودن در بخش‌ها:');
+	await go('#/plugins');
+	var pluginHtml = app.innerHTML;
+	check('افزودن افزونه اول صفحه است', pluginHtml.indexOf('plugin-browse') > -1 &&
+		pluginHtml.indexOf('plugin-browse') < pluginHtml.indexOf('plugin-search'));
+
+	await go('#/users');
+	var usersPage = app.innerHTML;
+	var newUserAt = usersPage.indexOf('new-user');
+	var userListAt = usersPage.indexOf('class="list"');
+	check('کاربر جدید اول صفحه است', newUserAt > -1 && (userListAt === -1 || newUserAt < userListAt));
+
+	await go('#/media');
+	check('آپلود عکس اول صفحه است', app.innerHTML.indexOf('upload-media') < app.innerHTML.indexOf('media-search'));
+
 	console.log('منوها و ویجت‌ها:');
 	await go('#/menus');
 	check('منو و آیتمش آمد', !!app.querySelector('[data-menu="3"]') && app.textContent.indexOf('خانه') > -1);
@@ -381,6 +420,14 @@ function check(label, condition) {
 	check('ناحیه ویجت آمد', app.textContent.indexOf('ستون کنار') > -1);
 	check('افزودن ویجت هست', !!app.querySelector('[data-add-widget]'));
 	check('ویرایش و حذف ویجت هست', !!app.querySelector('[data-edit-widget]') && !!app.querySelector('[data-del-widget]'));
+
+	console.log('زباله‌دان و نسخه‌ها:');
+	await go('#/content');
+	var trashBtn = app.querySelector('[data-status="trash"]');
+	check('فیلتر زباله‌دان هست', !!trashBtn);
+
+	await go('#/content/5');
+	check('دکمه نسخه‌های قبلی هست', !!app.querySelector('#open-revisions'));
 
 	console.log('تنظیمات سایت:');
 	await go('#/site-settings');

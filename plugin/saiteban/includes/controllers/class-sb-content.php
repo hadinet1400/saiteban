@@ -225,6 +225,12 @@ class SB_Content {
 		}
 
 		$status = strtolower( $status );
+
+		// زباله‌دان جدا از بقیه است و نباید در «همه» بیاید.
+		if ( 'trash' === $status ) {
+			return array( 'trash' );
+		}
+
 		return in_array( $status, $all, true ) ? array( $status ) : $all;
 	}
 
@@ -270,11 +276,14 @@ class SB_Content {
 		$data['post_type']   = $type;
 		$data['post_author'] = get_current_user_id();
 
+		$extras = self::take_extras( $data );
 		$post_id = wp_insert_post( $data, true );
 
 		if ( is_wp_error( $post_id ) ) {
 			return $post_id;
 		}
+
+		self::apply_extras( $post_id, $extras, $type );
 
 		self::apply_terms( $post_id, $request );
 		SB_Fields::save( $post_id, $request->get_param( 'fields' ), $type );
@@ -307,11 +316,14 @@ class SB_Content {
 		$data             = self::payload( $request, $post );
 		$data['ID']       = $post_id;
 
+		$extras = self::take_extras( $data );
 		$result = wp_update_post( $data, true );
 
 		if ( is_wp_error( $result ) ) {
 			return $result;
 		}
+
+		self::apply_extras( $post_id, $extras, $post->post_type );
 
 		self::apply_terms( $post_id, $request );
 		SB_Fields::save( $post_id, $request->get_param( 'fields' ), $post->post_type );
@@ -358,6 +370,105 @@ class SB_Content {
 	}
 
 	/**
+	 * بازگردانی نوشته از زباله‌دان.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function restore( $request ) {
+		$post_id = (int) $request->get_param( 'id' );
+		$post    = get_post( $post_id );
+
+		if ( ! $post ) {
+			return SB_Auth::error( 'sb_not_found', 'نوشته یافت نشد.', 404 );
+		}
+
+		if ( 'trash' !== $post->post_status ) {
+			return SB_Auth::error( 'sb_not_trashed', 'این نوشته در زباله‌دان نیست.', 400 );
+		}
+
+		if ( ! current_user_can( 'edit_post', $post_id ) ) {
+			return SB_Auth::error( 'sb_forbidden', 'اجازه بازگردانی این نوشته را ندارید.', 403 );
+		}
+
+		$result = wp_untrash_post( $post_id );
+
+		if ( ! $result ) {
+			return SB_Auth::error( 'sb_restore_failed', 'بازگردانی ممکن نشد.', 500 );
+		}
+
+		SB_Activity::log( 'post_restored', $post->post_type, $post_id, 'نوشته از زباله‌دان بازگردانده شد' );
+
+		return rest_ensure_response( self::shape( get_post( $post_id ), true ) );
+	}
+
+	/**
+	 * فهرست نسخه‌های قبلی یک نوشته.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function revisions( $request ) {
+		$post_id = (int) $request->get_param( 'id' );
+		$post    = get_post( $post_id );
+
+		if ( ! $post ) {
+			return SB_Auth::error( 'sb_not_found', 'نوشته یافت نشد.', 404 );
+		}
+
+		if ( ! current_user_can( 'edit_post', $post_id ) ) {
+			return SB_Auth::error( 'sb_forbidden', 'اجازه دیدن نسخه‌ها را ندارید.', 403 );
+		}
+
+		$items = array();
+
+		foreach ( (array) wp_get_post_revisions( $post_id, array( 'posts_per_page' => 30 ) ) as $revision ) {
+			$author = get_userdata( (int) $revision->post_author );
+
+			$items[] = array(
+				'id'     => (int) $revision->ID,
+				'title'  => (string) $revision->post_title,
+				'date'   => $revision->post_modified_gmt,
+				'author' => $author ? $author->display_name : '',
+			);
+		}
+
+		return rest_ensure_response( array( 'items' => $items ) );
+	}
+
+	/**
+	 * بازگردانی یک نسخه.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function restore_revision( $request ) {
+		$post_id = (int) $request->get_param( 'id' );
+		$rev_id  = (int) $request->get_param( 'revision' );
+
+		$post = get_post( $post_id );
+		$rev  = get_post( $rev_id );
+
+		if ( ! $post || ! $rev || 'revision' !== $rev->post_type || (int) $rev->post_parent !== $post_id ) {
+			return SB_Auth::error( 'sb_not_found', 'این نسخه پیدا نشد.', 404 );
+		}
+
+		if ( ! current_user_can( 'edit_post', $post_id ) ) {
+			return SB_Auth::error( 'sb_forbidden', 'اجازه بازگردانی نسخه را ندارید.', 403 );
+		}
+
+		$result = wp_restore_post_revision( $rev_id );
+
+		if ( ! $result ) {
+			return SB_Auth::error( 'sb_restore_failed', 'بازگردانی نسخه ممکن نشد.', 500 );
+		}
+
+		SB_Activity::log( 'revision_restored', $post->post_type, $post_id, 'نسخه قبلی نوشته بازگردانده شد' );
+
+		return rest_ensure_response( self::shape( get_post( $post_id ), true ) );
+	}
+
+	/**
 	 * دسته‌ها و برچسب‌ها.
 	 *
 	 * @param WP_REST_Request $request درخواست.
@@ -389,6 +500,54 @@ class SB_Content {
 		}
 
 		return rest_ensure_response( array( 'items' => $items ) );
+	}
+
+	/**
+	 * گزینه‌های برگه: برگه‌های والد و قالب‌های قالب فعال.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response
+	 */
+	public static function page_options( $request ) {
+		$exclude = (int) $request->get_param( 'exclude' );
+
+		$pages = get_posts(
+			array(
+				'post_type'        => 'page',
+				'post_status'      => array( 'publish', 'draft', 'pending', 'private' ),
+				'numberposts'      => 200,
+				'orderby'          => 'title',
+				'order'            => 'ASC',
+				'exclude'          => $exclude > 0 ? array( $exclude ) : array(),
+				'suppress_filters' => false,
+			)
+		);
+
+		$items = array();
+
+		foreach ( (array) $pages as $page ) {
+			$items[] = array(
+				'id'     => (int) $page->ID,
+				'title'  => get_the_title( $page ) ? get_the_title( $page ) : '(بدون عنوان)',
+				'parent' => (int) $page->post_parent,
+			);
+		}
+
+		$templates = array();
+
+		foreach ( (array) wp_get_theme()->get_page_templates( null, 'page' ) as $file => $name ) {
+			$templates[] = array(
+				'value' => (string) $file,
+				'label' => (string) $name,
+			);
+		}
+
+		return rest_ensure_response(
+			array(
+				'pages'     => $items,
+				'templates' => $templates,
+			)
+		);
 	}
 
 	/**
@@ -624,6 +783,59 @@ class SB_Content {
 	}
 
 	/**
+	 * جدا کردن گزینه‌های ویژه از داده نوشته.
+	 *
+	 * این کلیدها فیلد ستون جدول نوشته نیستند و اگر مستقیم به
+	 * wp_insert_post بروند نادیده گرفته می‌شوند؛ جدا نگه می‌داریم تا
+	 * بعد از ذخیره اعمال شوند.
+	 *
+	 * @param array $data داده نوشته (با مرجع).
+	 * @return array گزینه‌های ویژه.
+	 */
+	private static function take_extras( array &$data ) {
+		$extras = array();
+
+		foreach ( array( '__sticky', '__template' ) as $key ) {
+			if ( array_key_exists( $key, $data ) ) {
+				$extras[ $key ] = $data[ $key ];
+				unset( $data[ $key ] );
+			}
+		}
+
+		return $extras;
+	}
+
+	/**
+	 * اعمال گزینه‌های ویژه پس از ذخیره.
+	 *
+	 * @param int    $post_id شناسه.
+	 * @param array  $extras  گزینه‌ها.
+	 * @param string $type    نوع محتوا.
+	 */
+	private static function apply_extras( $post_id, $extras, $type ) {
+		if ( isset( $extras['__sticky'] ) ) {
+			if ( 'post' === $type ) {
+				if ( $extras['__sticky'] ) {
+					stick_post( $post_id );
+				} else {
+					unstick_post( $post_id );
+				}
+			}
+		}
+
+		if ( array_key_exists( '__template', $extras ) && 'page' === $type ) {
+			$template = (string) $extras['__template'];
+			$valid    = array_keys( (array) wp_get_theme()->get_page_templates( null, 'page' ) );
+
+			if ( '' === $template ) {
+				delete_post_meta( $post_id, '_wp_page_template' );
+			} elseif ( in_array( $template, $valid, true ) || 'default' === $template ) {
+				update_post_meta( $post_id, '_wp_page_template', $template );
+			}
+		}
+	}
+
+	/**
 	 * ساخت آرایه ورودی برای wp_insert_post.
 	 *
 	 * @param WP_REST_Request $request درخواست.
@@ -632,6 +844,26 @@ class SB_Content {
 	 */
 	private static function payload( $request, $post = null ) {
 		$data = array();
+
+		// چسبان (فقط برای نوشته‌ها).
+		if ( $request->has_param( 'sticky' ) ) {
+			$data['__sticky'] = filter_var( $request->get_param( 'sticky' ), FILTER_VALIDATE_BOOLEAN );
+		}
+
+		// برگه مادر.
+		if ( $request->has_param( 'parent' ) ) {
+			$data['post_parent'] = max( 0, (int) $request->get_param( 'parent' ) );
+		}
+
+		// قالب برگه.
+		if ( $request->has_param( 'template' ) ) {
+			$data['__template'] = sanitize_text_field( (string) $request->get_param( 'template' ) );
+		}
+
+		// ترتیب (برای برگه‌های منو).
+		if ( $request->has_param( 'menu_order' ) ) {
+			$data['menu_order'] = (int) $request->get_param( 'menu_order' );
+		}
 
 		if ( $request->has_param( 'title' ) || null === $post ) {
 			$data['post_title'] = sanitize_text_field( (string) $request->get_param( 'title' ) );
@@ -849,11 +1081,16 @@ class SB_Content {
 			'word_count'    => str_word_count( wp_strip_all_tags( $post->post_content ) ),
 			'reading_time'  => max( 1, (int) ceil( str_word_count( wp_strip_all_tags( $post->post_content ) ) / 200 ) ),
 			'rating'        => (string) get_post_meta( $post->ID, 'sb_rating', true ),
+			'sticky'        => is_sticky( $post->ID ),
+			'parent'        => (int) $post->post_parent,
+			'menu_order'    => (int) $post->menu_order,
 			'can_edit'      => current_user_can( 'edit_post', $post->ID ),
 		);
 
 		if ( $full ) {
 			$item['content']     = $post->post_content;
+			$item['template']    = (string) get_post_meta( $post->ID, '_wp_page_template', true );
+			$item['revisions']   = (int) count( wp_get_post_revisions( $post->ID, array( 'posts_per_page' => 1 ) ) );
 			$item['excerpt_raw'] = $post->post_excerpt;
 			$item['password']    = ! empty( $post->post_password );
 			$item['meta']        = array();

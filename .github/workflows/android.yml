@@ -120,7 +120,7 @@ jobs:
             --ks-pass "pass:siteban2024" \
             --key-pass "pass:siteban2024" \
             --ks-key-alias siteban \
-            --min-sdk-version 23 \
+            --min-sdk-version 21 \
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \

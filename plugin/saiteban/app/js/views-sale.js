@@ -246,6 +246,7 @@
 		];
 
 		var html =
+			'<button class="btn btn-primary btn-block" id="new-product" style="margin-bottom:10px">' + Icons.svg('plus', 16) + ' محصول جدید</button>' +
 			'<div class="seg">' + filters.map(function (item) {
 				return '<button data-stock="' + item.slug + '" class="' + (state.stock === item.slug ? 'active' : '') + '">' + item.label + '</button>';
 			}).join('') + '</div>' +
@@ -270,7 +271,7 @@
 			}).join('') + '</div>';
 		}
 
-		html += '<button class="btn btn-block btn-primary" id="new-product" style="margin-top:12px">+ محصول جدید</button>';
+
 
 		return {
 			html: html,

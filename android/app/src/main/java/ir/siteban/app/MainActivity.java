@@ -3,7 +3,9 @@ package ir.siteban.app;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.KeyguardManager;
+import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
@@ -101,10 +103,38 @@ public class MainActivity extends Activity {
 		settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
 
 		// نشانه‌گذاری تا خود اپ بداند داخل APK اجرا می‌شود.
-		settings.setUserAgentString(settings.getUserAgentString() + " SitebanApp/2.7.0");
+		settings.setUserAgentString(settings.getUserAgentString() + " SitebanApp/2.8.0");
 
 		// پل بومی برای اثر انگشت/چهره (WebView خودش WebAuthn ندارد).
 		webView.addJavascriptInterface(new NativeBridge(), "SitebanNative");
+
+		// دانلود فایل (مثل APK نسخه تازه) به مدیر دانلود سیستم سپرده می‌شود.
+		// قبلاً WebView خودش دانلود را رها می‌کرد و فایل نیمه‌کاره ذخیره
+		// می‌شد؛ همان چیزی که نصب را در «در حال نصب» گیر می‌انداخت.
+		webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
+			try {
+				String fileName = android.webkit.URLUtil.guessFileName(url, contentDisposition, mimeType);
+				DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
+				request.setMimeType(mimeType != null && !mimeType.isEmpty()
+					? mimeType
+					: "application/vnd.android.package-archive");
+				request.addRequestHeader("User-Agent", userAgent);
+				request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+				request.setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, fileName);
+
+				DownloadManager manager = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+
+				if (manager != null) {
+					manager.enqueue(request);
+					Toast.makeText(MainActivity.this, "دانلود آغاز شد؛ پس از پایان، فایل را نصب کنید.", Toast.LENGTH_LONG).show();
+					return;
+				}
+			} catch (Exception error) {
+				// ادامه با مرورگر
+			}
+
+			openExternal(Uri.parse(url));
+		});
 
 		webView.setBackgroundColor(0xFF0F172A);
 		webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -471,7 +501,7 @@ public class MainActivity extends Activity {
 		 */
 		@JavascriptInterface
 		public String version() {
-			return "2.7.0";
+			return "2.8.0";
 		}
 	}
 
@@ -602,12 +632,26 @@ public class MainActivity extends Activity {
 
 	@Override
 	public boolean onKeyDown(int keyCode, KeyEvent event) {
-		if (keyCode == KeyEvent.KEYCODE_BACK && webView != null && webView.canGoBack()) {
-			webView.goBack();
-			return true;
+		if (keyCode != KeyEvent.KEYCODE_BACK || webView == null) {
+			return super.onKeyDown(keyCode, event);
 		}
 
-		return super.onKeyDown(keyCode, event);
+		// اول از صفحه می‌پرسیم آیا پنجره‌ای (انتخاب تصویر، بلوک، تنظیمات)
+		// باز است. اگر بود، همان بسته می‌شود و کاربر از نوشته بیرون نمی‌افتد.
+		webView.evaluateJavascript(
+			"(function(){try{return window.__sbHardwareBack?window.__sbHardwareBack():'0';}catch(e){return '0';}})()",
+			value -> {
+				if (value == null || !value.contains("1")) {
+					if (webView.canGoBack()) {
+						webView.goBack();
+					} else {
+						finish();
+					}
+				}
+			}
+		);
+
+		return true;
 	}
 
 	@Override

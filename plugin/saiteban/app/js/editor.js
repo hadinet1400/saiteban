@@ -484,6 +484,20 @@
 			}).join('') +
 			'</div></div>' +
 			'<div class="field hidden" id="schedule-wrap"><label>زمان انتشار</label><input type="datetime-local" class="input" id="post-date" /></div>' +
+			(!isPage
+				? '<label class="switch-row"><input type="checkbox" id="post-sticky"' + (post.sticky ? ' checked' : '') + ' />' +
+					'<span>چسبان در صفحه اصلی</span></label>'
+				: '') +
+			(isPage
+				? '<div class="field" style="margin-top:10px"><label>برگه مادر</label>' +
+					'<select class="select" id="post-parent"><option value="0">— بدون والد —</option></select></div>' +
+					'<div class="field"><label>قالب برگه</label>' +
+					'<select class="select" id="post-template"><option value="">قالب پیش‌فرض</option></select></div>'
+				: '') +
+			(isNew
+				? ''
+				: '<button type="button" class="btn btn-sm btn-block" id="open-revisions" style="margin-top:10px">' +
+					Icons.svg('clock', 15) + ' نسخه‌های قبلی</button>') +
 			'</div>' +
 
 			'<div class="card">' +
@@ -541,16 +555,17 @@
 							: '') +
 						'<button type="button" class="link" data-add-term="' + esc(tax.slug) + '">+ تازه</button>' +
 						'</span></div>' +
+						// جست‌وجو همیشه بالای فهرست است، نه لای چیپ‌ها.
+						'<div class="hidden tax-all" data-tax-all="' + esc(tax.slug) + '">' +
+						'<input class="input" data-tax-filter="' + esc(tax.slug) + '" placeholder="جست‌وجوی ' + esc(tax.singular || tax.label) + '…" />' +
+						'<div class="chip-row tax-chips" data-tax-full="' + esc(tax.slug) + '"></div>' +
+						'</div>' +
 						'<div class="chip-row tax-chips" data-tax-chips="' + esc(tax.slug) + '">' +
 						shown.map(function (term) {
 							return '<button type="button" class="chip ' + (chosen.indexOf(term.id) > -1 ? 'active' : '') + '" ' +
 								'data-tax-term="' + esc(tax.slug) + '" data-term-id="' + term.id + '">' +
 								esc(term.name) + '</button>';
 						}).join('') +
-						'</div>' +
-						'<div class="tax-all hidden" data-tax-all="' + esc(tax.slug) + '">' +
-						'<input class="input" data-tax-filter="' + esc(tax.slug) + '" placeholder="جست‌وجوی ' + esc(tax.singular || tax.label) + '…" />' +
-						'<div class="chip-row tax-chips" data-tax-full="' + esc(tax.slug) + '"></div>' +
 						'</div>' +
 						'<div class="new-term hidden" data-new-term="' + esc(tax.slug) + '">' +
 						'<input class="input" data-term-name="' + esc(tax.slug) + '" placeholder="نام ' + esc(tax.singular || tax.label) + '" />' +
@@ -580,13 +595,13 @@
 					return '<option value="' + esc(tag.name) + '"></option>';
 				}).join('') + '</datalist>' +
 				'</div>' +
-				'<div class="chip-row" id="tag-chips" style="margin-top:8px"></div>' +
 				(tags.length
 					? '<div class="hidden" id="tag-suggest">' +
-						'<input class="input" id="tag-filter" placeholder="جست‌وجوی برچسب موجود…" style="margin:8px 0" />' +
-						'<div class="chip-row" id="tag-suggest-list"></div>' +
+						'<input class="input" id="tag-filter" placeholder="جست‌وجوی برچسب موجود…" />' +
+						'<div class="chip-row tax-chips" id="tag-suggest-list"></div>' +
 						'</div>'
 					: '') +
+				'<div class="chip-row" id="tag-chips" style="margin-top:8px"></div>' +
 				'</div>'
 				: '') +
 
@@ -1167,6 +1182,14 @@
 						var open = panel.classList.toggle('hidden') === false;
 						button.textContent = open ? 'بستن' : 'همه';
 
+						// وقتی فهرست کامل باز است، فهرست کوتاه پنهان می‌شود تا
+						// دو فهرست پشت هم و جست‌وجوی وسط چیپ‌ها دیده نشود.
+						var short = card.querySelector('[data-tax-chips="' + slug + '"]');
+
+						if (short) {
+							short.classList.toggle('hidden', open);
+						}
+
 						var tax = taxonomies.filter(function (row) {
 							return row.slug === slug;
 						})[0];
@@ -1627,6 +1650,99 @@
 
 				bindFieldControls(root);
 
+				/* --- برگه مادر و قالب --- */
+				var parentSelect = root.querySelector('#post-parent');
+				var templateSelect = root.querySelector('#post-template');
+
+				if (isPage && (parentSelect || templateSelect)) {
+					API.get('/page-options', { exclude: post.id || 0 }).then(function (options) {
+						if (parentSelect) {
+							var current = Number(post.parent || 0);
+
+							(options.pages || []).forEach(function (page) {
+								var option = document.createElement('option');
+								option.value = String(page.id);
+								option.textContent = page.title;
+								option.selected = page.id === current;
+								parentSelect.appendChild(option);
+							});
+						}
+
+						if (templateSelect) {
+							var currentTemplate = String(post.template || '');
+
+							(options.templates || []).forEach(function (tpl) {
+								var option = document.createElement('option');
+								option.value = tpl.value;
+								option.textContent = tpl.label;
+								option.selected = tpl.value === currentTemplate;
+								templateSelect.appendChild(option);
+							});
+
+							if (currentTemplate && !(options.templates || []).some(function (tpl) {
+								return tpl.value === currentTemplate;
+							})) {
+								var extra = document.createElement('option');
+								extra.value = currentTemplate;
+								extra.textContent = currentTemplate;
+								extra.selected = true;
+								templateSelect.appendChild(extra);
+							}
+						}
+					}).catch(function () {
+						/* بی‌اثر: گزینه‌ها خالی می‌مانند */
+					});
+				}
+
+				/* --- نسخه‌های قبلی --- */
+				var revisionsBtn = root.querySelector('#open-revisions');
+
+				if (revisionsBtn) {
+					revisionsBtn.addEventListener('click', async function () {
+						revisionsBtn.disabled = true;
+
+						try {
+							var data = await API.get('/posts/' + post.id + '/revisions');
+							var items = data.items || [];
+
+							UI.sheet({
+								title: 'نسخه‌های قبلی',
+								html: items.length
+									? '<div class="stack">' + items.map(function (item) {
+										return '<div class="row-between small">' +
+											'<span><strong>' + esc(UI.trim(item.title || '(بدون عنوان)', 34)) + '</strong>' +
+											'<br /><span class="tiny muted">' + esc(UI.relative(item.date)) + ' • ' + esc(item.author) + '</span></span>' +
+											'<button class="btn btn-sm" data-restore-rev="' + item.id + '">بازگردانی</button>' +
+											'</div>';
+									}).join('') + '</div>'
+									: UI.empty(Icons.svg('clock', 26), 'نسخه‌ای ثبت نشده است.'),
+								onMount: function (sheet, close) {
+									sheet.querySelectorAll('[data-restore-rev]').forEach(function (button) {
+										button.addEventListener('click', function () {
+											var revision = button.getAttribute('data-restore-rev');
+
+											UI.confirm('این نسخه جای متن فعلی را بگیرد؟', async function () {
+												try {
+													await API.post('/posts/' + post.id + '/revisions/' + revision + '/restore', {});
+													close();
+													UI.toast('نسخه بازگردانده شد', 'ok');
+													App.go('content/' + post.id, true);
+												} catch (error) {
+													UI.toast(error.message, 'err');
+												}
+											}, 'بازگردانی');
+										});
+									});
+								}
+							});
+						} catch (error) {
+							UI.toast(error.message, 'err');
+						} finally {
+							revisionsBtn.disabled = false;
+						}
+					});
+				}
+
 				/* --- فیلدهای دلخواه --- */
 				var customList = root.querySelector('#custom-fields');
 				var customRows = Array.isArray(post.custom_fields) ? post.custom_fields.slice() : [];
@@ -1723,7 +1839,10 @@
 						tags: chosenTags,
 						type: post.type || (global.__sbContentState && global.__sbContentState.type) || 'post',
 						fields: fields,
-						custom_fields: customFields
+						custom_fields: customFields,
+						sticky: !isPage && root.querySelector('#post-sticky') ? root.querySelector('#post-sticky').checked : undefined,
+						parent: parentSelect ? Number(parentSelect.value) || 0 : undefined,
+						template: templateSelect ? templateSelect.value : undefined
 					};
 				}
 

@@ -34,8 +34,10 @@
 		}
 		if (modules.site) {
 			links.push({ path: 'site', icon: 'globe', title: 'سایت و قالب', sub: 'نمای کلی، قالب، تنظیمات، لاگ' });
+			links.push({ path: 'themes', icon: 'image', title: 'قالب‌ها', sub: 'فعال‌سازی و سفارشی‌سازی' });
 			links.push({ path: 'menus', icon: 'list', title: 'منوها', sub: 'آیتم‌های منوی سایت' });
 			links.push({ path: 'widgets', icon: 'grid', title: 'ویجت‌ها', sub: 'نواحی قالب و ویجت‌ها' });
+			links.push({ path: 'logs', icon: 'file', title: 'لاگ خطا', sub: 'خطاهای ثبت‌شده سایت' });
 		}
 
 		if (modules.site) {
@@ -479,6 +481,7 @@
 		var roles = data.roles || [];
 
 		var html =
+			'<button class="btn btn-primary btn-block" id="new-user" style="margin-bottom:12px">' + Icons.svg('plus', 16) + ' کاربر جدید</button>' +
 			'<div class="list">' + (data.items || []).map(function (user) {
 				var roleLabel = (roles.filter(function (role) {
 					return role.slug === user.role;
@@ -492,8 +495,7 @@
 					'</div>' +
 					'<span class="muted">›</span>' +
 					'</div>';
-			}).join('') + '</div>' +
-			'<button class="btn btn-primary btn-block" id="new-user" style="margin-top:12px">+ کاربر جدید</button>';
+			}).join('') + '</div>';
 
 		return {
 			html: html,

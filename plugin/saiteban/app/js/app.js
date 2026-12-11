@@ -119,11 +119,34 @@
 	};
 
 	App.back = function () {
+		// اگر پنجره‌ای (انتخاب تصویر، بلوک، تنظیمات…) باز است، اول همان
+		// بسته می‌شود. قبلاً برگشت کاربر را از صفحه بیرون می‌برد و نوشته
+		// نیمه‌کاره رها می‌شد.
+		if (UI.closeTopSheet && UI.closeTopSheet()) {
+			return;
+		}
+
 		if (history.length > 1) {
 			history.back();
 		} else {
 			App.go('dashboard', true);
 		}
+	};
+
+	/**
+	 * دکمه برگشت سخت‌افزاری گوشی (اندروید).
+	 *
+	 * APK این تابع را صدا می‌زند؛ «1» یعنی خودمان مدیریت کردیم و «0»
+	 * یعنی اپ باید مسیر پیش‌فرض (بازگشت یا بستن) را اجرا کند.
+	 *
+	 * @returns {string}
+	 */
+	window.__sbHardwareBack = function () {
+		if (UI.closeTopSheet && UI.closeTopSheet()) {
+			return '1';
+		}
+
+		return '0';
 	};
 
 	/* ---------- پوسته ---------- */
@@ -1464,12 +1487,15 @@
 			{ path: 'media', icon: 'image', label: 'رسانه' },
 			{ path: 'terms', icon: 'tag', label: 'طبقه‌بندی‌ها' },
 			{ path: 'comments', icon: 'comment', label: 'دیدگاه‌ها' },
+			{ path: 'content', icon: 'trash', label: 'زباله‌دان', status: 'trash' },
 			{ path: 'users', icon: 'users', label: 'کاربران' },
 			{ path: 'plugins', icon: 'puzzle', label: 'افزونه‌ها' },
 			{ path: 'site', icon: 'globe', label: 'سایت و قالب' },
+			{ path: 'themes', icon: 'image', label: 'قالب‌ها' },
 			{ path: 'menus', icon: 'list', label: 'منوها' },
 			{ path: 'widgets', icon: 'grid', label: 'ویجت‌ها' },
 			{ path: 'site-settings', icon: 'gear', label: 'تنظیمات سایت' },
+			{ path: 'logs', icon: 'file', label: 'لاگ خطا' },
 			{ path: 'health', icon: 'pulse', label: 'سلامت و امنیت' }
 		];
 
@@ -1483,7 +1509,8 @@
 			'<span class="link" data-nav="more">بیشتر</span></div>' +
 			'<div class="section-grid">' + sections.map(function (item) {
 				return '<button class="section-tile" data-section="' + item.path + '"' +
-					(item.type ? ' data-section-type="' + item.type + '"' : '') + '>' +
+					(item.type ? ' data-section-type="' + item.type + '"' : '') +
+					(item.status ? ' data-section-status="' + item.status + '"' : '') + '>' +
 					'<span class="section-ico">' + Icons.svg(item.icon, 20) + '</span>' +
 					'<span>' + UI.esc(item.label) + '</span>' +
 					'</button>';
@@ -1520,9 +1547,11 @@
 					return '<div class="visit-bar" title="' + UI.num(value) + '"><span style="height:' + height + '%"></span>' +
 						'<em>' + UI.esc((visits.labels || [])[index] || '') + '</em></div>';
 				}).join('') + '</div>' +
-				(visits.source === 'internal'
-					? '<p class="tiny muted" style="margin-top:8px">شمارنده داخلی سایت‌بان. برای اعداد دقیق‌تر، افزونه آمار (مثل WP Statistics) را روی سایت فعال کنید.</p>'
-					: '') +
+				(visits.empty
+					? '<p class="tiny muted" style="margin-top:8px">افزونه ' + UI.esc(sourceLabel || 'آمار') + ' روی سایت هست ولی هنوز داده‌ای ثبت نکرده است. آمار از اولین بازدید بعد از نصب افزونه پر می‌شود.</p>'
+					: (visits.source === 'internal'
+						? '<p class="tiny muted" style="margin-top:8px">شمارنده داخلی سایت‌بان. برای اعداد دقیق‌تر، افزونه آمار (مثل WP Statistics) را روی سایت فعال کنید.</p>'
+						: '<p class="tiny muted" style="margin-top:8px">اعداد مستقیم از جدول‌های ' + UI.esc(sourceLabel) + ' خوانده شده است.</p>')) +
 				'</div>';
 		} else {
 			html += '<div class="card">' +
@@ -1687,10 +1716,20 @@
 					var section = event.target.closest('[data-section]');
 					if (section) {
 						var type = section.getAttribute('data-section-type');
-						if (type && window.__sbContentState) {
-							window.__sbContentState.type = type;
-							window.__sbContentState.page = 1;
+						var status = section.getAttribute('data-section-status');
+
+						if (window.__sbContentState) {
+							if (type) {
+								window.__sbContentState.type = type;
+								window.__sbContentState.page = 1;
+							}
+
+							if (status) {
+								window.__sbContentState.status = status;
+								window.__sbContentState.page = 1;
+							}
 						}
+
 						App.go(section.getAttribute('data-section'));
 						return;
 					}

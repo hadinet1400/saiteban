@@ -24,6 +24,12 @@
 		];
 
 		var html =
+			// افزودن همیشه اول است؛ بعد فهرست و جست‌وجو.
+			'<div class="row" style="gap:8px;margin-bottom:10px">' +
+			'<button class="btn btn-primary" id="plugin-browse" style="flex:1">' + Icons.svg('plus', 15) + ' نصب از مخزن</button>' +
+			'<button class="btn" id="plugin-upload" style="flex:1">' + Icons.svg('box', 15) + ' آپلود zip</button>' +
+			'</div>' +
+			'<input type="file" id="plugin-file" accept=".zip" class="hidden" />' +
 			'<div class="seg">' + filters.map(function (item) {
 				return '<button data-pfilter="' + item.slug + '" class="' + (pluginFilter.filter === item.slug ? 'active' : '') + '">' + item.label + '</button>';
 			}).join('') + '</div>' +
@@ -47,13 +53,6 @@
 					'</div>';
 			}).join('') + '</div>';
 		}
-
-		html +=
-			'<div class="row" style="gap:8px;margin-top:12px">' +
-			'<button class="btn btn-primary" id="plugin-browse" style="flex:1">+ نصب از مخزن</button>' +
-			'<button class="btn" id="plugin-upload" style="flex:1">📦 آپلود zip</button>' +
-			'</div>' +
-			'<input type="file" id="plugin-file" accept=".zip" class="hidden" />';
 
 		return {
 			html: html,
@@ -566,6 +565,20 @@
 			'</div>' +
 
 			'<div class="card">' +
+			'<div class="card-title">' + Icons.svg('pen', 17) + ' نوشتن</div>' +
+			'<div class="field"><label>دسته پیش‌فرض نوشته</label><select class="select" id="s-def-cat"' + disabled + '>' +
+			(data.categories || []).map(function (cat) {
+				return '<option value="' + cat.id + '"' + (Number(data.default_category) === Number(cat.id) ? ' selected' : '') + '>' +
+					UI.esc(cat.name) + '</option>';
+			}).join('') + '</select></div>' +
+			'<div class="field"><label>قالب پیش‌فرض نوشته</label><select class="select" id="s-def-format"' + disabled + '>' +
+			(data.formats || []).map(function (item) {
+				return '<option value="' + UI.esc(item.value) + '"' + (data.default_post_format === item.value ? ' selected' : '') + '>' +
+					UI.esc(item.label) + '</option>';
+			}).join('') + '</select></div>' +
+			'</div>' +
+
+			'<div class="card">' +
 			'<div class="card-title">' + Icons.svg('comment', 17) + ' دیدگاه و عضویت</div>' +
 			'<label class="row-between small" style="padding:8px 0;border-bottom:1px dashed var(--line)">' +
 			'<span>دیدگاه‌ها روی نوشته‌های تازه باز باشد</span>' +
@@ -672,7 +685,9 @@
 							medium_size_w: Number(value('#s-medium-w')) || 0,
 							medium_size_h: Number(value('#s-medium-h')) || 0,
 							large_size_w: Number(value('#s-large-w')) || 0,
-							large_size_h: Number(value('#s-large-h')) || 0
+							large_size_h: Number(value('#s-large-h')) || 0,
+							default_category: Number(value('#s-def-cat')) || 0,
+							default_post_format: value('#s-def-format')
 						});
 
 						UI.toast('تنظیمات سایت ذخیره شد', 'ok');
