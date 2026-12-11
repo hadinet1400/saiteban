@@ -263,6 +263,7 @@ class SB_Fields {
 					'source'   => 'acf',
 					'multiple' => in_array( isset( $field['type'] ) ? $field['type'] : '', array( 'repeater', 'gallery', 'checkbox', 'select' ), true )
 						&& ! empty( $field['multiple'] ),
+					'subfields' => self::subfield_names( isset( $field['sub_fields'] ) ? $field['sub_fields'] : array() ),
 					'help'     => isset( $field['instructions'] ) ? wp_strip_all_tags( (string) $field['instructions'] ) : '',
 				);
 			}
@@ -332,6 +333,7 @@ class SB_Fields {
 					'priority' => 92,
 					'source'   => 'jetengine',
 					'multiple' => in_array( $type, array( 'repeater', 'gallery', 'checkbox', 'media' ), true ),
+					'subfields' => self::subfield_names( isset( $field['repeater-fields'] ) ? $field['repeater-fields'] : array() ),
 					'help'     => isset( $field['desc'] ) ? wp_strip_all_tags( (string) $field['desc'] ) : '',
 				);
 			}
@@ -1136,6 +1138,36 @@ class SB_Fields {
 	}
 
 	/**
+	 * نام زیرفیلدهای یک فیلد تکرارشونده.
+	 *
+	 * @param mixed $subs زیرفیلدها.
+	 * @return array
+	 */
+	private static function subfield_names( $subs ) {
+		$out = array();
+
+		foreach ( (array) $subs as $sub ) {
+			if ( ! is_array( $sub ) ) {
+				continue;
+			}
+
+			$name = '';
+
+			if ( isset( $sub['name'] ) ) {
+				$name = (string) $sub['name'];
+			} elseif ( isset( $sub['id'] ) ) {
+				$name = (string) $sub['id'];
+			}
+
+			if ( '' !== $name ) {
+				$out[] = $name;
+			}
+		}
+
+		return $out;
+	}
+
+	/**
 	 * گزینه‌های انتخاب از آرایه ACF/CMB2.
 	 *
 	 * @param mixed $choices آرایه.
@@ -1211,6 +1243,30 @@ class SB_Fields {
 
 			$value = self::read_value( $post_id, $field );
 
+			// فیلد تکرارشونده: هر ردیف یک خط، مقدارها با «|».
+			if ( 'repeater' === $field['type'] && ! empty( $field['subfields'] ) && is_array( $value ) ) {
+				$names = array_values( (array) $field['subfields'] );
+				$lines = array();
+
+				foreach ( $value as $row ) {
+					if ( ! is_array( $row ) ) {
+						$lines[] = (string) $row;
+						continue;
+					}
+
+					$parts = array();
+
+					foreach ( $names as $name ) {
+						$parts[] = isset( $row[ $name ] ) && is_scalar( $row[ $name ] ) ? (string) $row[ $name ] : '';
+					}
+
+					$lines[] = implode( ' | ', $parts );
+				}
+
+				$out[ $key ] = implode( "\n", $lines );
+				continue;
+			}
+
 			if ( is_array( $value ) ) {
 				$value = self::flatten( $value );
 			}
@@ -1275,6 +1331,29 @@ class SB_Fields {
 			$type  = (string) $field['type'];
 
 			$clean = self::clean_value( $type, $value );
+
+			// فیلد تکرارشونده ACF: هر خط یک ردیف؛ مقدارها با «|» از هم جدا می‌شوند
+			// و به نام زیرفیلدها نگاشت می‌شوند تا ساختار ذخیره‌شده سایت نشکند.
+			if ( 'acf' === $field['source'] && 'repeater' === $type && ! empty( $field['subfields'] ) && function_exists( 'update_field' ) ) {
+				$rows   = array();
+				$names  = array_values( (array) $field['subfields'] );
+				$lines  = is_array( $clean ) ? $clean : array();
+
+				foreach ( $lines as $line ) {
+					$parts = array_map( 'trim', explode( '|', (string) $line ) );
+					$row   = array();
+
+					foreach ( $names as $index => $name ) {
+						$row[ $name ] = isset( $parts[ $index ] ) ? $parts[ $index ] : '';
+					}
+
+					$rows[] = $row;
+				}
+
+				update_field( $key, $rows, $post_id );
+				$saved[] = $key;
+				continue;
+			}
 
 			if ( 'acf' === $field['source'] && function_exists( 'update_field' ) ) {
 				update_field( $key, $clean, $post_id );

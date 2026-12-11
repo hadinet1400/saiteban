@@ -197,8 +197,14 @@
 				break;
 
 			case 'repeater':
+				var placeholder = 'هر خط یک مورد';
+
+				if (field.subfields && field.subfields.length) {
+					placeholder = 'هر خط یک ردیف: ' + field.subfields.join(' | ');
+				}
+
 				input = '<textarea class="textarea" id="' + id + '" data-field="' + esc(field.key) +
-					'" style="min-height:84px" placeholder="هر خط یک مورد">' + esc(value) + '</textarea>';
+					'" style="min-height:84px" placeholder="' + esc(placeholder) + '">' + esc(value) + '</textarea>';
 				break;
 
 			case 'list':
