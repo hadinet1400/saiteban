@@ -77,6 +77,61 @@
 	}
 
 	/**
+	 * تبدیل HTML نوشته به متن خوانا برای ویرایش.
+	 *
+	 * چرا؟
+	 * نوشته‌های وردپرس با HTML ذخیره می‌شوند. اگر همان کد خام داخل کادر
+	 * ویرایش نشان داده شود، کاربر تگ‌هایی مثل <p> و <strong> می‌بیند و
+	 * نمی‌تواند متن را بخواند. این تابع پاراگراف‌ها و تیترها را به خط
+	 * تبدیل می‌کند و تگ‌های ساده را نگه می‌دارد تا با ذخیره دوباره ساخته شوند.
+	 *
+	 * @param {string} html متن.
+	 * @returns {string}
+	 */
+	function htmlToText(html) {
+		var value = String(html || '');
+
+		if (!value) {
+			return '';
+		}
+
+		// بلوک‌هایی که محتوایشان متن نیست، حذف شوند.
+		value = value
+			.replace(/<(script|style)[\s\S]*?<\/\1>/gi, '')
+			.replace(/<figure[\s\S]*?<\/figure>/gi, '\n\n');
+
+		// تیترها و پاراگراف‌ها به خط تبدیل می‌شوند.
+		value = value
+			.replace(/<h[1-6][^>]*>/gi, '\n')
+			.replace(/<\/h[1-6]>/gi, '\n')
+			.replace(/<p[^>]*>/gi, '')
+			.replace(/<\/p>/gi, '\n')
+			.replace(/<br\s*\/?>/gi, '\n')
+			.replace(/<li[^>]*>/gi, '• ')
+			.replace(/<\/li>/gi, '\n')
+			.replace(/<\/(ul|ol|blockquote|div|section)>/gi, '\n')
+			.replace(/<(ul|ol|blockquote|div|section)[^>]*>/gi, '');
+
+		// تگ‌های درون‌خطی ساده حذف می‌شوند تا متن تمیز بماند.
+		value = value.replace(/<\/?(strong|b|em|i|u|span|a|small|mark|sup|sub)(\s[^>]*)?>/gi, '');
+
+		// تگ‌های مهم (مثل iframe و img) به‌صورت کد می‌مانند تا با ذخیره گم نشوند.
+
+		value = value
+			.replace(/&nbsp;/g, ' ')
+			.replace(/&amp;/g, '&')
+			.replace(/&lt;/g, '<')
+			.replace(/&gt;/g, '>')
+			.replace(/&quot;/g, '"')
+			.replace(/&#39;/g, "'");
+
+		return value
+			.replace(/[ \t]+\n/g, '\n')
+			.replace(/\n{3,}/g, '\n\n')
+			.trim();
+	}
+
+	/**
 	 * پیش‌نمایش خوانا از HTML.
 	 *
 	 * @param {string} html متن.
@@ -408,9 +463,11 @@
 
 			/* --- بدنه --- */
 			'<div class="field">' +
-			'<textarea class="textarea editor-body" id="post-content" placeholder="متن را اینجا بنویسید…\n\nبرای پاراگراف جدید یک خط خالی بگذارید. HTML هم پذیرفته می‌شود.">' + esc(post.content || '') + '</textarea>' +
+			'<textarea class="textarea editor-body" id="post-content" placeholder="متن را اینجا بنویسید…\n\nبرای پاراگراف جدید یک خط خالی بگذارید.">' + esc(htmlToText(post.content || '')) + '</textarea>' +
 			'<div class="editor-hint">' +
 			'<button type="button" class="link-btn" id="toggle-preview">پیش‌نمایش</button>' +
+			'<span class="dot-sep"></span>' +
+			'<button type="button" class="link-btn" id="toggle-html">کد HTML</button>' +
 			'<span class="tiny muted" id="editor-mode">حالت متن</span>' +
 			'</div>' +
 			'</div>' +
@@ -540,7 +597,34 @@
 				var preview = root.querySelector('#editor-preview');
 				var previewBtn = root.querySelector('#toggle-preview');
 				var modeLabel = root.querySelector('#editor-mode');
+				var htmlBtn = root.querySelector('#toggle-html');
 				var statusRow = root.querySelector('#status-row');
+
+				// نمایش متن خوانا یا کد HTML خام.
+				var htmlMode = false;
+
+				if (htmlBtn) {
+					htmlBtn.addEventListener('click', function () {
+						htmlMode = !htmlMode;
+
+						if (htmlMode) {
+							bodyInput.value = post.content || textToHtml(bodyInput.value);
+							htmlBtn.textContent = 'حالت متن';
+
+							if (modeLabel) {
+								modeLabel.textContent = 'حالت HTML';
+							}
+						} else {
+							bodyInput.value = htmlToText(bodyInput.value);
+							htmlBtn.textContent = 'کد HTML';
+
+							if (modeLabel) {
+								modeLabel.textContent = 'حالت متن';
+							}
+						}
+					});
+				}
+
 				var scheduleWrap = root.querySelector('#schedule-wrap');
 
 				var chosenCats = selectedCats.slice();
@@ -1152,7 +1236,7 @@
 
 					return {
 						title: titleInput.value.trim(),
-						content: textToHtml(value),
+						content: htmlMode ? value : textToHtml(value),
 						excerpt: excerptNode ? excerptNode.value : '',
 						status: status,
 						featured_media: featuredId,

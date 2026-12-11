@@ -18,8 +18,8 @@ android {
 		// اندروید ۵.۰ به بالا: تقریباً همه گوشی‌های در استفاده
 		minSdk 21
 		targetSdk 34
-		versionCode 20600
-		versionName '2.6.0'
+		versionCode 20601
+		versionName '2.6.1'
 	}
 
 	// امضا در workflow با apksigner انجام می‌شود تا هر سه طرح

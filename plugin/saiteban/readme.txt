@@ -4,7 +4,7 @@ Tags: mobile app, pwa, woocommerce, admin, remote management
 Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 8.0
-Stable tag: 2.6.0
+Stable tag: 2.6.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -67,6 +67,11 @@ License URI: https://www.gnu.org/licenses/gpl-2.0.html
 نه. تا وقتی توکن محصول تنظیم نشده، همه امکانات آزاد است. بعد از تنظیم توکن هم «حالت نمایشی» در تنظیمات، لایسنس را برای تست و بررسی نادیده می‌گیرد.
 
 == Changelog ==
+
+= 2.6.1 =
+* ویرایشگر نوشته متن را خوانا نشان می‌دهد: قبلاً کد HTML خام داخل کادر دیده می‌شد؛ حالا پاراگراف و تیتر به متن تمیز تبدیل می‌شود و با ذخیره دوباره، ساختار درست می‌ماند.
+* دکمه «کد HTML» اضافه شد تا هر وقت لازم بود، همان کد خام را ببینید و ویرایش کنید.
+* رفع ترتیب تعریف متغیرها در نوار ویرایشگر.
 
 = 2.6.0 =
 * فیلدهای نوشته خیلی کامل‌تر شد: حالا فیلدهای JetEngine، Pods، Meta Box و Toolset هم خوانده می‌شوند، نه فقط ACF و CMB2.

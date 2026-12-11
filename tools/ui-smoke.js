@@ -143,8 +143,8 @@ function payloadFor(url) {
 			id: 0,
 			type: 'movie',
 			status: 'draft',
-			title: '',
-			content: '',
+			title: 'یک فیلم',
+			content: '<p>پاراگراف اول با <strong>تأکید</strong>.</p><h2>تیتر بخش</h2><p>پاراگراف دوم.</p>',
 			excerpt: '',
 			featured_id: 0,
 			featured: '',
@@ -277,6 +277,19 @@ function check(label, condition) {
 			check('تصویر انتخابی در پیش‌نمایش نشست', !!preview && /a-300\.jpg/.test(preview.getAttribute('src')));
 			check('دکمه حذف تصویر فعال شد', !app.querySelector('#clear-featured').classList.contains('hidden'));
 		}
+	}
+
+	console.log('متن نوشته و حالت HTML:');
+	await go('#/content');
+	await go('#/content/5');
+	var bodyBox = app.querySelector('#post-content');
+	check('متن HTML به متن خوانا تبدیل شد', !!bodyBox && bodyBox.value.indexOf('<p>') === -1 && bodyBox.value.indexOf('پاراگراف اول') > -1);
+	check('دکمه کد HTML هست', !!app.querySelector('#toggle-html'));
+
+	if (app.querySelector('#toggle-html')) {
+		app.querySelector('#toggle-html').dispatchEvent(new window.Event('click', { bubbles: true }));
+		await wait(120);
+		check('در حالت HTML کد خام دیده می‌شود', app.querySelector('#post-content').value.indexOf('<p>') > -1);
 	}
 
 	console.log('طبقه‌بندی‌ها (ژانر):');
