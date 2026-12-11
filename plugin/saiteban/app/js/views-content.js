@@ -442,7 +442,7 @@
 
 	App.register('terms', async function () {
 		if (!App.module('content')) {
-			return { html: UI.empty('tag', 'بخش محتوا خاموش است.'), title: 'طبقه‌بندی‌ها' };
+			return { html: UI.empty(Icons.svg('tag', 30), 'بخش محتوا خاموش است.'), title: 'طبقه‌بندی‌ها' };
 		}
 
 		var types = [];
@@ -476,7 +476,7 @@
 			}).join('') + '</div>';
 
 		if (!taxonomies.length) {
-			html += UI.empty('tag', 'طبقه‌بندی‌ای برای این نوع محتوا نیست.');
+			html += UI.empty(Icons.svg('tag', 30), 'طبقه‌بندی‌ای برای این نوع محتوا نیست.');
 		}
 
 		taxonomies.forEach(function (tax) {
@@ -639,7 +639,7 @@
 					});
 
 					if (!groups.length) {
-						results.innerHTML = UI.empty('search', 'چیزی برای «' + query + '» پیدا نشد.');
+						results.innerHTML = UI.empty(Icons.svg('search', 30), 'چیزی برای «' + query + '» پیدا نشد.');
 						return;
 					}
 

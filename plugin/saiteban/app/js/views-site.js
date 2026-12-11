@@ -517,7 +517,7 @@
 
 	App.register('site-settings', async function () {
 		if (!App.module('site')) {
-			return { html: UI.empty('gear', 'بخش سایت خاموش است.'), title: 'تنظیمات سایت' };
+			return { html: UI.empty(Icons.svg('gear', 30), 'بخش سایت خاموش است.'), title: 'تنظیمات سایت' };
 		}
 
 		var data = await API.get('/site/settings');
@@ -692,7 +692,7 @@
 
 	App.register('menus', async function () {
 		if (!App.module('site')) {
-			return { html: UI.empty('list', 'بخش سایت خاموش است.'), title: 'منوها' };
+			return { html: UI.empty(Icons.svg('list', 30), 'بخش سایت خاموش است.'), title: 'منوها' };
 		}
 
 		var data = await API.get('/menus');
@@ -702,7 +702,7 @@
 		var html = '';
 
 		if (!menus.length) {
-			html += UI.empty('list', 'منویی در این سایت ساخته نشده است.');
+			html += UI.empty(Icons.svg('list', 30), 'منویی در این سایت ساخته نشده است.');
 		}
 
 		menus.forEach(function (menu) {
@@ -817,7 +817,7 @@
 
 	App.register('widgets', async function () {
 		if (!App.module('site')) {
-			return { html: UI.empty('grid', 'بخش سایت خاموش است.'), title: 'ویجت‌ها' };
+			return { html: UI.empty(Icons.svg('grid', 30), 'بخش سایت خاموش است.'), title: 'ویجت‌ها' };
 		}
 
 		var data = await API.get('/widgets');
