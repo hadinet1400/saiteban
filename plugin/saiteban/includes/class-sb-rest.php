@@ -55,6 +55,8 @@ class SB_REST {
 			array( 'GET', '/terms', array( 'SB_Content', 'terms' ), 'read', 'content' ),
 			array( 'GET', '/types', array( 'SB_Content', 'types' ), 'read', 'content' ),
 			array( 'GET', '/taxonomies', array( 'SB_Content', 'taxonomies' ), 'read', 'content' ),
+			array( 'POST', '/terms', array( 'SB_Content', 'create_term' ), 'write', 'content' ),
+			array( 'DELETE', '/terms/(?P<term>\d+)', array( 'SB_Content', 'delete_term' ), 'write', 'content' ),
 			array( 'GET', '/fields', array( 'SB_Content', 'fields' ), 'read', 'content' ),
 
 			// رسانه.
@@ -127,6 +129,13 @@ class SB_REST {
 			array( 'GET', '/devices', array( 'SB_Config', 'devices' ), 'admin' ),
 			array( 'POST', '/devices', array( 'SB_Config', 'create_pair_code' ), 'admin' ),
 			array( 'POST', '/devices/(?P<id>\d+)/revoke', array( 'SB_Config', 'revoke_device' ), 'admin' ),
+
+			// منوها و ویجت‌ها.
+			array( 'GET', '/menus', array( 'SB_Menus', 'menus' ), 'read', 'site' ),
+			array( 'POST', '/menus/(?P<menu_id>\d+)/items', array( 'SB_Menus', 'add_item' ), 'admin', 'site' ),
+			array( 'DELETE', '/menus/items/(?P<item>\d+)', array( 'SB_Menus', 'delete_item' ), 'admin', 'site' ),
+			array( 'GET', '/widgets', array( 'SB_Menus', 'widgets' ), 'read', 'site' ),
+			array( 'POST', '/widgets/move', array( 'SB_Menus', 'move_widget' ), 'admin', 'site' ),
 
 			// ورود به پیشخوان وردپرس بدون رمز وردپرس (لینک یک‌بارمصرف).
 			array( 'POST', '/admin-login', array( 'SB_Connect', 'rest_login_link' ), 'admin' ),

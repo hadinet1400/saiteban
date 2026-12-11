@@ -529,6 +529,20 @@
 				UI.esc((data.roles || [])[index] || slug) + '</option>';
 		}).join('');
 
+		var permalinks = [
+			{ value: '', label: 'ساده (/?p=123)' },
+			{ value: '/%postname%/', label: 'نام نوشته' },
+			{ value: '/%year%/%monthnum%/%postname%/', label: 'سال/ماه/نام نوشته' },
+			{ value: '/%category%/%postname%/', label: 'دسته/نام نوشته' },
+			{ value: '/archives/%post_id%', label: 'شناسه در archives' }
+		];
+
+		var permalinkOptions = permalinks.map(function (item) {
+			return '<option value="' + UI.esc(item.value) + '"' +
+				((data.permalink_structure || '') === item.value ? ' selected' : '') + '>' +
+				UI.esc(item.label) + '</option>';
+		}).join('');
+
 		var html =
 			'<div class="card">' +
 			'<div class="card-title">' + Icons.svg('globe', 17) + ' هویت سایت</div>' +
@@ -539,9 +553,16 @@
 			'</div>' +
 
 			'<div class="card">' +
-			'<div class="card-title">' + Icons.svg('headline', 17) + ' نمایش محتوا</div>' +
+			'<div class="card-title">' + Icons.svg('headline', 17) + ' نمایش و نشانی</div>' +
 			'<div class="field"><label>تعداد نوشته در هر صفحه</label><input class="input" id="s-per-page" inputmode="numeric" value="' + UI.num(data.posts_per_page) + '"' + disabled + ' /></div>' +
-			'<div class="tiny muted">ساختار پیوند: <span dir="ltr">' + UI.esc(data.permalink || 'ساده') + '</span></div>' +
+			'<div class="field"><label>ساختار پیوند یکتا</label><select class="select" id="s-permalink" dir="ltr"' + disabled + '>' + permalinkOptions + '</select></div>' +
+			'<div class="grid-2">' +
+			'<div class="field"><label>پیشوند دسته</label><input class="input" id="s-cat-base" dir="ltr" value="' + UI.esc(data.category_base || '') + '" placeholder="category"' + disabled + ' /></div>' +
+			'<div class="field"><label>پیشوند برچسب</label><input class="input" id="s-tag-base" dir="ltr" value="' + UI.esc(data.tag_base || '') + '" placeholder="tag"' + disabled + ' /></div>' +
+			'</div>' +
+			'<label class="row-between small" style="padding:8px 0">' +
+			'<span>سایت در موتورهای جست‌وجو دیده شود</span>' +
+			'<input type="checkbox" id="s-public"' + (Number(data.blog_public) ? ' checked' : '') + disabled + ' /></label>' +
 			'</div>' +
 
 			'<div class="card">' +
@@ -550,10 +571,35 @@
 			'<span>دیدگاه‌ها روی نوشته‌های تازه باز باشد</span>' +
 			'<input type="checkbox" id="s-comments"' + (data.comments_open ? ' checked' : '') + disabled + ' /></label>' +
 			'<label class="row-between small" style="padding:8px 0;border-bottom:1px dashed var(--line)">' +
+			'<span>برای ثبت دیدگاه، ورود لازم باشد</span>' +
+			'<input type="checkbox" id="s-comment-reg"' + (Number(data.comment_registration) ? ' checked' : '') + disabled + ' /></label>' +
+			'<label class="row-between small" style="padding:8px 0;border-bottom:1px dashed var(--line)">' +
+			'<span>دیدگاه‌ها پیش از انتشار تأیید شوند</span>' +
+			'<input type="checkbox" id="s-comment-mod"' + (Number(data.comment_moderation) ? ' checked' : '') + disabled + ' /></label>' +
+			'<div class="grid-2" style="margin-top:10px">' +
+			'<div class="field"><label>ترتیب دیدگاه‌ها</label><select class="select" id="s-comment-order"' + disabled + '>' +
+			'<option value="asc"' + (data.comment_order === 'asc' ? ' selected' : '') + '>قدیم به جدید</option>' +
+			'<option value="desc"' + (data.comment_order === 'desc' ? ' selected' : '') + '>جدید به قدیم</option>' +
+			'</select></div>' +
+			'<div class="field"><label>بستن دیدگاه بعد از (روز)</label><input class="input" id="s-comment-days" inputmode="numeric" value="' + UI.num(data.close_comments_days_old || 0) + '"' + disabled + ' /></div>' +
+			'</div>' +
+			'<label class="row-between small" style="padding:8px 0;border-bottom:1px dashed var(--line)">' +
 			'<span>ثبت‌نام کاربران باز باشد</span>' +
 			'<input type="checkbox" id="s-register"' + (data.users_can_register ? ' checked' : '') + disabled + ' /></label>' +
 			'<div class="field" style="margin-top:10px"><label>نقش پیش‌فرض کاربر جدید</label>' +
 			'<select class="select" id="s-role"' + disabled + '>' + roleOptions + '</select></div>' +
+			'</div>' +
+
+			'<div class="card">' +
+			'<div class="card-title">' + Icons.svg('image', 17) + ' اندازه تصویرها</div>' +
+			'<div class="grid-2">' +
+			'<div class="field"><label>بندانگشتی (عرض)</label><input class="input" id="s-thumb-w" inputmode="numeric" value="' + UI.num(data.thumbnail_size_w || 0) + '"' + disabled + ' /></div>' +
+			'<div class="field"><label>بندانگشتی (ارتفاع)</label><input class="input" id="s-thumb-h" inputmode="numeric" value="' + UI.num(data.thumbnail_size_h || 0) + '"' + disabled + ' /></div>' +
+			'<div class="field"><label>متوسط (عرض)</label><input class="input" id="s-medium-w" inputmode="numeric" value="' + UI.num(data.medium_size_w || 0) + '"' + disabled + ' /></div>' +
+			'<div class="field"><label>متوسط (ارتفاع)</label><input class="input" id="s-medium-h" inputmode="numeric" value="' + UI.num(data.medium_size_h || 0) + '"' + disabled + ' /></div>' +
+			'<div class="field"><label>بزرگ (عرض)</label><input class="input" id="s-large-w" inputmode="numeric" value="' + UI.num(data.large_size_w || 0) + '"' + disabled + ' /></div>' +
+			'<div class="field"><label>بزرگ (ارتفاع)</label><input class="input" id="s-large-h" inputmode="numeric" value="' + UI.num(data.large_size_h || 0) + '"' + disabled + ' /></div>' +
+			'</div>' +
 			'</div>' +
 
 			'<div class="card">' +
@@ -590,19 +636,43 @@
 					return;
 				}
 
+				function value(selector) {
+					var node = root.querySelector(selector);
+					return node ? node.value : '';
+				}
+
+				function checked(selector) {
+					var node = root.querySelector(selector);
+					return node ? node.checked : false;
+				}
+
 				save.addEventListener('click', async function () {
 					save.disabled = true;
 					save.innerHTML = '<span class="spin"></span> ذخیره…';
 
 					try {
 						await API.put('/site/settings', {
-							title: root.querySelector('#s-title').value,
-							tagline: root.querySelector('#s-tagline').value,
-							admin_email: root.querySelector('#s-email').value,
-							posts_per_page: Number(root.querySelector('#s-per-page').value) || 10,
-							comments_open: root.querySelector('#s-comments').checked,
-							users_can_register: root.querySelector('#s-register').checked,
-							default_role: root.querySelector('#s-role').value
+							title: value('#s-title'),
+							tagline: value('#s-tagline'),
+							admin_email: value('#s-email'),
+							posts_per_page: Number(value('#s-per-page')) || 10,
+							permalink: value('#s-permalink'),
+							category_base: value('#s-cat-base'),
+							tag_base: value('#s-tag-base'),
+							blog_public: checked('#s-public'),
+							comments_open: checked('#s-comments'),
+							comment_registration: checked('#s-comment-reg'),
+							comment_moderation: checked('#s-comment-mod'),
+							comment_order: value('#s-comment-order'),
+							close_comments_days_old: Number(value('#s-comment-days')) || 0,
+							users_can_register: checked('#s-register'),
+							default_role: value('#s-role'),
+							thumbnail_size_w: Number(value('#s-thumb-w')) || 0,
+							thumbnail_size_h: Number(value('#s-thumb-h')) || 0,
+							medium_size_w: Number(value('#s-medium-w')) || 0,
+							medium_size_h: Number(value('#s-medium-h')) || 0,
+							large_size_w: Number(value('#s-large-w')) || 0,
+							large_size_h: Number(value('#s-large-h')) || 0
 						});
 
 						UI.toast('تنظیمات سایت ذخیره شد', 'ok');
@@ -618,7 +688,229 @@
 		};
 	});
 
-	/* ---------- درباره ---------- */
+	/* ---------- منوها ---------- */
+
+	App.register('menus', async function () {
+		if (!App.module('site')) {
+			return { html: UI.empty('list', 'بخش سایت خاموش است.'), title: 'منوها' };
+		}
+
+		var data = await API.get('/menus');
+		var menus = data.items || [];
+		var canEdit = !!data.can_edit;
+
+		var html = '';
+
+		if (!menus.length) {
+			html += UI.empty('list', 'منویی در این سایت ساخته نشده است.');
+		}
+
+		menus.forEach(function (menu) {
+			html += '<div class="card" data-menu="' + menu.id + '">' +
+				'<div class="card-title">' + Icons.svg('list', 17) + ' ' + UI.esc(menu.name) +
+				'<span class="tiny muted">' + UI.num(menu.count) + ' آیتم</span></div>' +
+				renderMenuItems(menu.items || [], 0) +
+				(canEdit
+					? '<button class="btn btn-sm btn-block" data-add-menu-item="' + menu.id + '" style="margin-top:10px">' +
+						Icons.svg('plus', 14) + ' آیتم تازه</button>' +
+						'<div class="new-term hidden" data-menu-form="' + menu.id + '">' +
+						'<input class="input" data-menu-title placeholder="عنوان" />' +
+						'<input class="input" data-menu-url dir="ltr" placeholder="https://" />' +
+						'<button class="btn btn-sm" data-save-menu-item="' + menu.id + '">افزودن</button>' +
+						'</div>'
+					: '') +
+				'</div>';
+		});
+
+		var locations = data.locations || [];
+
+		if (locations.length) {
+			html += '<div class="card">' +
+				'<div class="card-title">' + Icons.svg('pin', 17) + ' جای منوها در قالب</div>' +
+				locations.map(function (location) {
+					var linked = menus.filter(function (menu) { return menu.id === location.menu_id; })[0];
+					return '<div class="row-between small" style="padding:6px 0">' +
+						'<span>' + UI.esc(location.label) + '</span>' +
+						'<span class="pill">' + UI.esc(linked ? linked.name : 'خالی') + '</span>' +
+						'</div>';
+				}).join('') +
+				'</div>';
+		}
+
+		function renderMenuItems(items, depth) {
+			if (!items.length) {
+				return '<div class="tiny muted">آیتمی ندارد.</div>';
+			}
+
+			return '<div class="menu-tree">' + items.map(function (item) {
+				return '<div class="menu-node" style="padding-inline-start:' + (depth * 14) + 'px">' +
+					'<div class="row-between small">' +
+					'<span>' + UI.esc(item.title) + '</span>' +
+					(canEdit ? '<button class="link" data-del-menu-item="' + item.id + '">حذف</button>' : '') +
+					'</div>' +
+					'<div class="tiny muted" dir="ltr">' + UI.esc(item.url) + '</div>' +
+					renderMenuItems(item.children || [], depth + 1) +
+					'</div>';
+			}).join('') + '</div>';
+		}
+
+		return {
+			html: html,
+			title: 'منوها',
+			back: true,
+			mount: function (root) {
+				root.querySelectorAll('[data-add-menu-item]').forEach(function (button) {
+					button.addEventListener('click', function () {
+						var id = button.getAttribute('data-add-menu-item');
+						var form = root.querySelector('[data-menu-form="' + id + '"]');
+						if (form) {
+							form.classList.toggle('hidden');
+						}
+					});
+				});
+
+				root.querySelectorAll('[data-save-menu-item]').forEach(function (button) {
+					button.addEventListener('click', async function () {
+						var id = button.getAttribute('data-save-menu-item');
+						var form = root.querySelector('[data-menu-form="' + id + '"]');
+						var title = form.querySelector('[data-menu-title]').value.trim();
+						var url = form.querySelector('[data-menu-url]').value.trim();
+
+						if (!title || !url) {
+							UI.toast('عنوان و نشانی را بنویسید', 'err');
+							return;
+						}
+
+						button.disabled = true;
+
+						try {
+							await API.post('/menus/' + id + '/items', { title: title, url: url });
+							UI.toast('آیتم اضافه شد', 'ok');
+							App.go('menus', true);
+						} catch (error) {
+							UI.toast(error.message, 'err');
+							button.disabled = false;
+						}
+					});
+				});
+
+				root.querySelectorAll('[data-del-menu-item]').forEach(function (button) {
+					button.addEventListener('click', function () {
+						var id = button.getAttribute('data-del-menu-item');
+
+						UI.confirm('این آیتم از منو حذف شود؟', async function () {
+							try {
+								await API.del('/menus/items/' + id);
+								UI.toast('حذف شد', 'ok');
+								App.go('menus', true);
+							} catch (error) {
+								UI.toast(error.message, 'err');
+							}
+						}, 'حذف');
+					});
+				});
+			}
+		};
+	});
+
+	/* ---------- ویجت‌ها ---------- */
+
+	App.register('widgets', async function () {
+		if (!App.module('site')) {
+			return { html: UI.empty('grid', 'بخش سایت خاموش است.'), title: 'ویجت‌ها' };
+		}
+
+		var data = await API.get('/widgets');
+		var sidebars = data.sidebars || [];
+		var canEdit = !!data.can_edit;
+
+		var html = '<p class="tiny muted" style="margin-bottom:10px">ویجت‌های هر ناحیه قالب. برای جابه‌جایی، ویجت را انتخاب کنید.</p>';
+
+		sidebars.forEach(function (sidebar) {
+			html += '<div class="card">' +
+				'<div class="card-title">' + Icons.svg('grid', 17) + ' ' + UI.esc(sidebar.name) +
+				'<span class="tiny muted">' + UI.num(sidebar.items.length) + '</span></div>' +
+				(sidebar.items.length
+					? '<div class="stack">' + sidebar.items.map(function (item) {
+						return '<div class="row-between small">' +
+							'<span>' + UI.esc(item.name) + '</span>' +
+							(canEdit ? '<button class="link" data-move-widget="' + UI.esc(item.id) + '" data-from="' + UI.esc(sidebar.id) + '">جابه‌جایی</button>' : '') +
+							'</div>';
+					}).join('') + '</div>'
+					: '<div class="tiny muted">خالی است.</div>') +
+				'</div>';
+		});
+
+		var inactive = data.inactive || [];
+
+		if (inactive.length) {
+			html += '<div class="card">' +
+				'<div class="card-title">' + Icons.svg('box', 17) + ' ویجت‌های غیرفعال</div>' +
+				'<div class="stack">' + inactive.map(function (item) {
+					return '<div class="row-between small">' +
+						'<span>' + UI.esc(item.name) + '</span>' +
+						(canEdit ? '<button class="link" data-enable-widget="' + UI.esc(item.id) + '">فعال‌سازی</button>' : '') +
+						'</div>';
+				}).join('') + '</div></div>';
+		}
+
+		return {
+			html: html,
+			title: 'ویجت‌ها',
+			back: true,
+			mount: function (root) {
+				async function move(widget, sidebar) {
+					try {
+						await API.post('/widgets/move', { widget: widget, sidebar: sidebar });
+						UI.toast('جابه‌جا شد', 'ok');
+						App.go('widgets', true);
+					} catch (error) {
+						UI.toast(error.message, 'err');
+					}
+				}
+
+				root.querySelectorAll('[data-move-widget]').forEach(function (button) {
+					button.addEventListener('click', function () {
+						var widget = button.getAttribute('data-move-widget');
+
+						UI.sheet({
+							title: 'انتقال ویجت',
+							html: '<div class="stack">' +
+								sidebars.map(function (sidebar) {
+									return '<button class="btn btn-block" data-target="' + UI.esc(sidebar.id) + '">' + UI.esc(sidebar.name) + '</button>';
+								}).join('') +
+								'<button class="btn btn-block btn-ghost" data-target="">غیرفعال کردن</button>' +
+								'</div>',
+							onMount: function (sheet, close) {
+								sheet.querySelectorAll('[data-target]').forEach(function (target) {
+									target.addEventListener('click', function () {
+										close();
+										move(widget, target.getAttribute('data-target'));
+									});
+								});
+							}
+						});
+					});
+				});
+
+				root.querySelectorAll('[data-enable-widget]').forEach(function (button) {
+					button.addEventListener('click', function () {
+						var widget = button.getAttribute('data-enable-widget');
+						var first = sidebars[0];
+
+						if (!first) {
+							UI.toast('ناحیه ویجتی در قالب نیست', 'err');
+							return;
+						}
+
+						move(widget, first.id);
+					});
+				});
+			}
+		};
+	});
+
+	/* ---------- درباره ---------- */	/* ---------- درباره ---------- */
 
 	App.register('about', async function () {
 		var site = (App.session && App.session.site) || {};

@@ -435,4 +435,249 @@
 			}
 		};
 	});
+
+	/* ---------- طبقه‌بندی‌ها ---------- */
+
+	var termsState = { type: 'post' };
+
+	App.register('terms', async function () {
+		if (!App.module('content')) {
+			return { html: UI.empty('tag', 'بخش محتوا خاموش است.'), title: 'طبقه‌بندی‌ها' };
+		}
+
+		var types = [];
+
+		try {
+			var typesData = await API.get('/types');
+			types = (typesData.items || []).filter(function (item) {
+				return item.slug !== 'page';
+			});
+		} catch (error) {
+			types = [];
+		}
+
+		if (!types.length) {
+			types = [{ slug: 'post', name: 'نوشته‌ها' }];
+		}
+
+		if (!types.some(function (item) { return item.slug === termsState.type; })) {
+			termsState.type = types[0].slug;
+		}
+
+		var data = await API.get('/taxonomies', { type: termsState.type });
+		var taxonomies = (data.items || []).filter(function (item) {
+			return item.slug !== 'post_format';
+		});
+
+		var html =
+			'<div class="seg seg-block">' + types.map(function (item) {
+				return '<button data-term-type="' + UI.esc(item.slug) + '" class="' + (termsState.type === item.slug ? 'active' : '') + '">' +
+					UI.esc(item.name) + '</button>';
+			}).join('') + '</div>';
+
+		if (!taxonomies.length) {
+			html += UI.empty('tag', 'طبقه‌بندی‌ای برای این نوع محتوا نیست.');
+		}
+
+		taxonomies.forEach(function (tax) {
+			html += '<div class="card" data-tax-manage="' + UI.esc(tax.slug) + '">' +
+				'<div class="card-title">' + Icons.svg('tag', 17) + ' ' + UI.esc(tax.label) +
+				'<span class="tiny muted">' + UI.num((tax.terms || []).length) + '</span></div>' +
+				'<div class="stack">' + (tax.terms || []).map(function (term) {
+					return '<div class="row-between small">' +
+						'<span>' + UI.esc(term.name) + '</span>' +
+						'<span class="row" style="gap:8px">' +
+						'<span class="pill">' + UI.num(term.count) + '</span>' +
+						'<button class="link" data-del-term="' + term.id + '" data-tax="' + UI.esc(tax.slug) + '">حذف</button>' +
+						'</span></div>';
+				}).join('') + '</div>' +
+				'<div class="new-term">' +
+				'<input class="input" data-new-term-name="' + UI.esc(tax.slug) + '" placeholder="نام ' + UI.esc(tax.singular || tax.label) + ' تازه" />' +
+				'<button class="btn btn-sm" data-new-term-save="' + UI.esc(tax.slug) + '">افزودن</button>' +
+				'</div></div>';
+		});
+
+		return {
+			html: html,
+			title: 'طبقه‌بندی‌ها',
+			back: true,
+			mount: function (root) {
+				root.querySelectorAll('[data-term-type]').forEach(function (button) {
+					button.addEventListener('click', function () {
+						termsState.type = button.getAttribute('data-term-type');
+						App.go('terms', true);
+					});
+				});
+
+				root.querySelectorAll('[data-new-term-save]').forEach(function (button) {
+					button.addEventListener('click', async function () {
+						var slug = button.getAttribute('data-new-term-save');
+						var input = root.querySelector('[data-new-term-name="' + slug + '"]');
+						var name = input ? input.value.trim() : '';
+
+						if (!name) {
+							UI.toast('نام را بنویسید', 'err');
+							return;
+						}
+
+						button.disabled = true;
+
+						try {
+							await API.post('/terms', { taxonomy: slug, name: name, type: termsState.type });
+							UI.toast('اضافه شد', 'ok');
+							App.go('terms', true);
+						} catch (error) {
+							UI.toast(error.message, 'err');
+							button.disabled = false;
+						}
+					});
+				});
+
+				root.querySelectorAll('[data-del-term]').forEach(function (button) {
+					button.addEventListener('click', function () {
+						var id = button.getAttribute('data-del-term');
+						var tax = button.getAttribute('data-tax');
+
+						UI.confirm('این ترم حذف شود؟ نوشته‌ها پاک نمی‌شوند، فقط از این دسته خارج می‌شوند.', async function () {
+							try {
+								await API.del('/terms/' + id, { taxonomy: tax, type: termsState.type });
+								UI.toast('حذف شد', 'ok');
+								App.go('terms', true);
+							} catch (error) {
+								UI.toast(error.message, 'err');
+							}
+						}, 'حذف');
+					});
+				});
+			}
+		};
+	});
+
+	/* ---------- جست‌وجوی سراسری ---------- */
+
+	App.register('search', async function (route) {
+		var term = (route.query && route.query.get('q')) || '';
+
+		var html =
+			'<div class="search search-hero">' +
+			'<input class="input" id="global-search" placeholder="جست‌وجو در نوشته‌ها، رسانه، کاربران و محصولات" value="' + UI.esc(term) + '" autofocus />' +
+			'</div>' +
+			'<div id="search-results">' +
+			(term ? UI.loading('در حال جست‌وجو…') : '<div class="empty small">عبارتی بنویسید تا در همه بخش‌های سایت جست‌وجو شود.</div>') +
+			'</div>';
+
+		return {
+			html: html,
+			title: 'جست‌وجو',
+			back: true,
+			mount: function (root) {
+				var input = root.querySelector('#global-search');
+				var results = root.querySelector('#search-results');
+
+				async function run(value) {
+					var query = value.trim();
+
+					if (!query) {
+						results.innerHTML = '<div class="empty small">عبارتی بنویسید تا در همه بخش‌های سایت جست‌وجو شود.</div>';
+						return;
+					}
+
+					results.innerHTML = UI.loading('در حال جست‌وجو…');
+
+					var tasks = [
+						API.get('/posts', { search: query, per_page: 8 }).then(function (data) {
+							return { key: 'content', title: 'نوشته‌ها', items: (data.items || []).map(function (post) {
+								return {
+									title: post.title,
+									sub: post.status,
+									nav: 'content/' + post.id,
+									icon: 'pen'
+								};
+							}) };
+						}).catch(function () { return null; }),
+
+						API.get('/media', { search: query, per_page: 8 }).then(function (data) {
+							return { key: 'media', title: 'رسانه', items: (data.items || []).map(function (item) {
+								return {
+									title: item.title,
+									sub: item.mime,
+									nav: 'media',
+									icon: 'image'
+								};
+							}) };
+						}).catch(function () { return null; })
+					];
+
+					if (App.module('users')) {
+						tasks.push(API.get('/users', { search: query, per_page: 8 }).then(function (data) {
+							return { key: 'users', title: 'کاربران', items: (data.items || []).map(function (user) {
+								return {
+									title: user.name,
+									sub: user.email,
+									nav: 'users',
+									icon: 'users'
+								};
+							}) };
+						}).catch(function () { return null; }));
+					}
+
+					if (App.module('woo')) {
+						tasks.push(API.get('/woo/products', { search: query, per_page: 8 }).then(function (data) {
+							return { key: 'products', title: 'محصولات', items: (data.items || []).map(function (product) {
+								return {
+									title: product.name,
+									sub: product.price,
+									nav: 'products/' + product.id,
+									icon: 'box'
+								};
+							}) };
+						}).catch(function () { return null; }));
+					}
+
+					var groups = (await Promise.all(tasks)).filter(function (group) {
+						return group && group.items.length;
+					});
+
+					if (!groups.length) {
+						results.innerHTML = UI.empty('search', 'چیزی برای «' + query + '» پیدا نشد.');
+						return;
+					}
+
+					results.innerHTML = groups.map(function (group) {
+						return '<div class="card">' +
+							'<div class="card-title">' + Icons.svg(group.items[0].icon, 17) + ' ' + UI.esc(group.title) +
+							'<span class="tiny muted">' + UI.num(group.items.length) + '</span></div>' +
+							'<div class="list">' + group.items.map(function (item) {
+								return '<div class="list-item" data-go="' + UI.esc(item.nav) + '">' +
+									'<span class="menu-ico">' + Icons.svg(item.icon, 18) + '</span>' +
+									'<div class="main"><div class="title">' + UI.esc(UI.trim(item.title, 60)) + '</div>' +
+									'<div class="meta">' + UI.esc(UI.trim(item.sub, 40)) + '</div></div>' +
+									'<span class="muted">›</span></div>';
+							}).join('') + '</div></div>';
+					}).join('');
+
+					results.querySelectorAll('[data-go]').forEach(function (row) {
+						row.addEventListener('click', function () {
+							App.go(row.getAttribute('data-go'));
+						});
+					});
+				}
+
+				input.addEventListener('input', UI.debounce(function () {
+					var value = input.value;
+
+					// نشانی هم به‌روز شود تا با برگشت، همان جست‌وجو بماند.
+					if (history.replaceState) {
+						history.replaceState(null, '', '#/search?q=' + encodeURIComponent(value));
+					}
+
+					run(value);
+				}, 400));
+
+				if (term) {
+					run(term);
+				}
+			}
+		};
+	});
 })();

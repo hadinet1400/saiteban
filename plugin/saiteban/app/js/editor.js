@@ -128,17 +128,18 @@
 	function renderField(field, value) {
 		var id = 'cf-' + String(field.key).replace(/[^a-zA-Z0-9_-]/g, '-');
 		var label = field.label || field.key;
+		var help = field.help ? '<div class="tiny muted field-help">' + esc(field.help) + '</div>' : '';
 		var input;
 
 		switch (field.type) {
 			case 'textarea':
 				input = '<textarea class="textarea" id="' + id + '" data-field="' + esc(field.key) +
-					'" style="min-height:90px">' + esc(value) + '</textarea>';
+					'" style="min-height:96px">' + esc(value) + '</textarea>';
 				break;
 
 			case 'toggle':
 				return '<label class="switch-row"><input type="checkbox" id="' + id + '" data-field="' + esc(field.key) + '"' +
-					(value === '1' || value === 'true' ? ' checked' : '') + ' /><span>' + esc(label) + '</span></label>';
+					(value === '1' || value === 'true' ? ' checked' : '') + ' /><span>' + esc(label) + '</span></label>' + help;
 
 			case 'number':
 				input = '<input class="input" id="' + id + '" data-field="' + esc(field.key) + '" inputmode="decimal" dir="ltr" value="' +
@@ -146,13 +147,24 @@
 				break;
 
 			case 'url':
-				input = '<input class="input" id="' + id + '" data-field="' + esc(field.key) + '" dir="ltr" placeholder="https://" value="' +
+				input = '<input class="input" id="' + id + '" data-field="' + esc(field.key) + '" dir="ltr" inputmode="url" placeholder="https://" value="' +
+					esc(value) + '" />';
+				break;
+
+			case 'email':
+				input = '<input class="input" id="' + id + '" data-field="' + esc(field.key) + '" dir="ltr" inputmode="email" placeholder="mail@example.com" value="' +
 					esc(value) + '" />';
 				break;
 
 			case 'date':
 				input = '<input class="input" id="' + id + '" data-field="' + esc(field.key) + '" dir="ltr" placeholder="YYYY-MM-DD" value="' +
 					esc(value) + '" />';
+				break;
+
+			case 'color':
+				input = '<div class="color-row"><input type="color" class="color-input" value="' + esc(value || '#000000') +
+					'" data-color-for="' + esc(field.key) + '" /><input class="input" id="' + id + '" data-field="' + esc(field.key) +
+					'" dir="ltr" placeholder="#000000" value="' + esc(value) + '" /></div>';
 				break;
 
 			case 'select':
@@ -164,20 +176,46 @@
 					}).join('') + '</select>';
 				break;
 
+			case 'image':
+				input = '<div class="media-field" data-media-field="' + esc(field.key) + '">' +
+					'<div class="media-field-preview" data-media-preview>' +
+					(value ? '<img src="' + esc(/^\d+$/.test(value) ? '' : value) + '" alt="" />' : Icons.svg('image', 22)) +
+					'</div>' +
+					'<div class="media-field-actions">' +
+					'<button type="button" class="btn btn-sm" data-pick-field="' + esc(field.key) + '">' + Icons.svg('grid', 14) + ' انتخاب</button>' +
+					'<button type="button" class="btn btn-sm btn-ghost" data-clear-field="' + esc(field.key) + '">حذف</button>' +
+					'</div>' +
+					'<input type="hidden" id="' + id + '" data-field="' + esc(field.key) + '" value="' + esc(value) + '" />' +
+					'</div>';
+				break;
+
+			case 'gallery':
+				input = '<textarea class="textarea" id="' + id + '" data-field="' + esc(field.key) +
+					'" dir="ltr" style="min-height:64px" placeholder="شناسه تصاویر، هر خط یکی">' + esc(value) + '</textarea>' +
+					'<button type="button" class="btn btn-sm" data-gallery-field="' + esc(field.key) + '">' +
+					Icons.svg('image', 14) + ' افزودن از رسانه</button>';
+				break;
+
+			case 'repeater':
+				input = '<textarea class="textarea" id="' + id + '" data-field="' + esc(field.key) +
+					'" style="min-height:84px" placeholder="هر خط یک مورد">' + esc(value) + '</textarea>';
+				break;
+
 			case 'list':
-				input = '<input class="input" id="' + id + '" data-field="' + esc(field.key) + '" placeholder="با ویرگول جدا کنید" value="' +
-					esc(value) + '" />';
+				input = '<textarea class="textarea" id="' + id + '" data-field="' + esc(field.key) +
+					'" style="min-height:60px" placeholder="هر خط یک مورد">' + esc(value) + '</textarea>';
 				break;
 
 			default:
 				input = '<input class="input" id="' + id + '" data-field="' + esc(field.key) + '" value="' + esc(value) + '" />';
 		}
 
-		return '<div class="field"><label>' + esc(label) + '</label>' + input + '</div>';
+		return '<div class="field" data-field-wrap="' + esc(field.key) + '"><label>' + esc(label) +
+			(field.multiple ? '<span class="tiny muted">چند مقدار</span>' : '') + '</label>' + input + help + '</div>';
 	}
 
 	/**
-	 * ساخت بخش فیلدهای سایت، گروه‌بندی‌شده.
+	 * ساخت بخش فیلدهای سایت، گروه‌بندی‌شده و قابل جست‌وجو.
 	 *
 	 * @param {Array} fields تعریف‌ها.
 	 * @param {object} values مقادیر.
@@ -200,7 +238,7 @@
 			groups[group].push(field);
 		});
 
-		return Object.keys(groups).map(function (group) {
+		var body = Object.keys(groups).map(function (group) {
 			var items = groups[group];
 			var html = '';
 
@@ -210,7 +248,7 @@
 			items.forEach(function (field) {
 				var value = values[field.key] !== undefined ? values[field.key] : '';
 				var rendered = renderField(field, value);
-				var isWide = field.type === 'textarea' || field.type === 'toggle' ||
+				var isWide = ['textarea', 'toggle', 'image', 'gallery', 'repeater', 'list', 'color'].indexOf(field.type) > -1 ||
 					label_length(field.label) > 18;
 
 				if (isWide) {
@@ -224,11 +262,18 @@
 				html += '<div class="grid-2">' + short[i] + (short[i + 1] || '') + '</div>';
 			}
 
-			return '<div class="field-group">' +
+			return '<div class="field-group" data-field-group="' + esc(group) + '">' +
 				'<div class="field-group-title">' + esc(group) +
 				'<span class="tiny muted">' + UI.num(items.length) + '</span></div>' +
 				html + '</div>';
 		}).join('');
+
+		// وقتی فیلدها زیاد شد، کادر جست‌وجو تا کاربر گم نشود.
+		var search = fields.length > 8
+			? '<div class="search field-search"><input class="input" id="field-search" placeholder="جست‌وجوی فیلد… (' + UI.num(fields.length) + ' فیلد)" /></div>'
+			: '';
+
+		return search + body;
 	}
 
 	function label_length(text) {
@@ -401,14 +446,19 @@
 				? taxonomies.map(function (tax) {
 					var chosen = Array.isArray(selectedTax[tax.slug]) ? selectedTax[tax.slug] : [];
 
-					return '<div class="card">' +
-						'<div class="card-title">' + Icons.svg('tag', 18) + ' ' + esc(tax.label) + '</div>' +
+					return '<div class="card" data-tax-card="' + esc(tax.slug) + '">' +
+						'<div class="card-title">' + Icons.svg('tag', 18) + ' ' + esc(tax.label) +
+						'<button type="button" class="link" data-add-term="' + esc(tax.slug) + '">+ تازه</button></div>' +
 						'<div class="chip-row">' +
 						tax.terms.map(function (term) {
 							return '<button type="button" class="chip ' + (chosen.indexOf(term.id) > -1 ? 'active' : '') + '" ' +
 								'data-tax-term="' + esc(tax.slug) + '" data-term-id="' + term.id + '">' +
 								esc(term.name) + '</button>';
 						}).join('') +
+						'</div>' +
+						'<div class="new-term hidden" data-new-term="' + esc(tax.slug) + '">' +
+						'<input class="input" data-term-name="' + esc(tax.slug) + '" placeholder="نام ' + esc(tax.singular || tax.label) + '" />' +
+						'<button type="button" class="btn btn-sm" data-save-term="' + esc(tax.slug) + '">افزودن</button>' +
 						'</div></div>';
 				}).join('')
 				: '') +
@@ -438,7 +488,10 @@
 			/* --- فیلدهای تخصصی: از خود سایت خوانده می‌شود --- */
 			'<div class="card">' +
 			'<div class="card-title">' + Icons.svg('sparkle', 18) + ' فیلدهای این سایت' +
-			'<span class="link" id="toggle-extra">' + (extraOpen ? 'بستن' : 'نمایش') + '</span></div>' +
+			'<span class="row" style="gap:12px">' +
+			'<button type="button" class="link" id="refresh-fields">بروزرسانی</button>' +
+			'<button type="button" class="link" id="toggle-extra">' + (extraOpen ? 'بستن' : 'نمایش') + '</button>' +
+			'</span></div>' +
 			'<div class="profile-note tiny muted">' +
 			(SITE_FIELDS.length
 				? 'این فیلدها از خود سایت خوانده شده‌اند؛ همان‌هایی که در پیشخوان وردپرس پر می‌کنید.'
@@ -690,6 +743,92 @@
 					});
 				});
 
+				/* --- ساخت ترم تازه در هر طبقه‌بندی --- */
+				root.querySelectorAll('[data-add-term]').forEach(function (button) {
+					button.addEventListener('click', function () {
+						var slug = button.getAttribute('data-add-term');
+						var box = root.querySelector('[data-new-term="' + slug + '"]');
+
+						if (!box) {
+							return;
+						}
+
+						box.classList.toggle('hidden');
+
+						if (!box.classList.contains('hidden')) {
+							var input = box.querySelector('input');
+							if (input) {
+								input.focus();
+							}
+						}
+					});
+				});
+
+				root.querySelectorAll('[data-save-term]').forEach(function (button) {
+					button.addEventListener('click', async function () {
+						var slug = button.getAttribute('data-save-term');
+						var input = root.querySelector('[data-term-name="' + slug + '"]');
+						var name = input ? input.value.trim() : '';
+
+						if (!name) {
+							UI.toast('نام را بنویسید', 'err');
+							return;
+						}
+
+						button.disabled = true;
+
+						try {
+							var created = await API.post('/terms', {
+								taxonomy: slug,
+								name: name,
+								type: post.type || 'post'
+							});
+
+							if (!chosenTax[slug]) {
+								chosenTax[slug] = [];
+							}
+
+							if (chosenTax[slug].indexOf(created.id) === -1) {
+								chosenTax[slug].push(created.id);
+							}
+
+							var card = root.querySelector('[data-tax-card="' + slug + '"]');
+
+							if (card) {
+								var row = card.querySelector('.chip-row');
+								var chip = document.createElement('button');
+								chip.type = 'button';
+								chip.className = 'chip active';
+								chip.setAttribute('data-tax-term', slug);
+								chip.setAttribute('data-term-id', String(created.id));
+								chip.textContent = created.name;
+								row.appendChild(chip);
+
+								chip.addEventListener('click', function () {
+									var index = chosenTax[slug].indexOf(Number(created.id));
+									if (index > -1) {
+										chosenTax[slug].splice(index, 1);
+										chip.classList.remove('active');
+									} else {
+										chosenTax[slug].push(Number(created.id));
+										chip.classList.add('active');
+									}
+								});
+							}
+
+							if (input) {
+								input.value = '';
+							}
+
+							UI.toast('«' + created.name + '» اضافه شد', 'ok');
+						} catch (error) {
+							UI.toast(error.message, 'err');
+						} finally {
+							button.disabled = false;
+						}
+					});
+				});
+
 				root.querySelectorAll('[data-cat]').forEach(function (button) {
 					button.addEventListener('click', function () {
 						var catId = Number(button.getAttribute('data-cat'));
@@ -815,6 +954,177 @@
 						excerptToggle.textContent = open ? 'بستن' : 'نمایش';
 					});
 				}
+
+				/* --- خواندن دوباره فیلدها از سایت --- */
+				var refreshFields = root.querySelector('#refresh-fields');
+
+				if (refreshFields) {
+					refreshFields.addEventListener('click', async function () {
+						refreshFields.disabled = true;
+						refreshFields.textContent = '…';
+
+						try {
+							var schema = await API.get('/fields', { type: post.type || 'post', fresh: 1 });
+							SITE_FIELDS = Array.isArray(schema.fields) ? schema.fields : SITE_FIELDS;
+
+							var host = root.querySelector('#extra-fields');
+
+							if (host) {
+								host.innerHTML = buildSiteFields(SITE_FIELDS, post.fields || {});
+								host.classList.remove('hidden');
+							}
+
+							bindFieldControls(root);
+
+							UI.toast(UI.num(SITE_FIELDS.length) + ' فیلد خوانده شد', 'ok');
+						} catch (error) {
+							UI.toast(error.message, 'err');
+						} finally {
+							refreshFields.disabled = false;
+							refreshFields.textContent = 'بروزرسانی';
+						}
+					});
+				}
+
+				/**
+				 * اتصال کنترل‌های فیلدهای سایت.
+				 *
+				 * جدا شده تا بعد از «بروزرسانی فیلدها» هم روی فرم تازه
+				 * دوباره وصل شود. نشانه‌گذاری جلوی اتصال دوباره را می‌گیرد.
+				 *
+				 * @param {HTMLElement} scope ریشه فرم.
+				 */
+				function bindFieldControls(scope) {
+					var fieldSearch = scope.querySelector('#field-search');
+
+					if (fieldSearch && !fieldSearch.dataset.bound) {
+						fieldSearch.dataset.bound = '1';
+						fieldSearch.addEventListener('input', UI.debounce(function () {
+							var term = fieldSearch.value.trim().toLowerCase();
+
+							scope.querySelectorAll('[data-field-wrap]').forEach(function (wrap) {
+								var text = wrap.textContent.toLowerCase();
+								wrap.classList.toggle('hidden', Boolean(term) && text.indexOf(term) === -1);
+							});
+
+							scope.querySelectorAll('[data-field-group]').forEach(function (group) {
+								var visible = group.querySelectorAll('[data-field-wrap]:not(.hidden)').length;
+								group.classList.toggle('hidden', visible === 0);
+							});
+						}, 200));
+					}
+
+					scope.querySelectorAll('[data-pick-field]').forEach(function (button) {
+						if (button.dataset.bound) {
+							return;
+						}
+						button.dataset.bound = '1';
+
+						button.addEventListener('click', function () {
+							var key = button.getAttribute('data-pick-field');
+
+							UI.pickMedia(function (media) {
+								if (!media) {
+									return;
+								}
+
+								var wrap = scope.querySelector('[data-media-field="' + key + '"]');
+
+								if (!wrap) {
+									return;
+								}
+
+								var input = wrap.querySelector('[data-field]');
+								var preview = wrap.querySelector('[data-media-preview]');
+
+								if (input) {
+									input.value = String(media.id);
+								}
+
+								if (preview) {
+									preview.innerHTML = '<img src="' + esc(media.thumb || media.url) + '" alt="" />';
+								}
+							}, { title: 'انتخاب تصویر' });
+						});
+					});
+
+					scope.querySelectorAll('[data-clear-field]').forEach(function (button) {
+						if (button.dataset.bound) {
+							return;
+						}
+						button.dataset.bound = '1';
+
+						button.addEventListener('click', function () {
+							var key = button.getAttribute('data-clear-field');
+							var wrap = scope.querySelector('[data-media-field="' + key + '"]');
+
+							if (!wrap) {
+								return;
+							}
+
+							var input = wrap.querySelector('[data-field]');
+							var preview = wrap.querySelector('[data-media-preview]');
+
+							if (input) {
+								input.value = '';
+							}
+
+							if (preview) {
+								preview.innerHTML = Icons.svg('image', 22);
+							}
+						});
+					});
+
+					scope.querySelectorAll('[data-gallery-field]').forEach(function (button) {
+						if (button.dataset.bound) {
+							return;
+						}
+						button.dataset.bound = '1';
+
+						button.addEventListener('click', function () {
+							var key = button.getAttribute('data-gallery-field');
+							var input = scope.querySelector('[data-field="' + key + '"]');
+
+							if (!input) {
+								return;
+							}
+
+							UI.pickMedia(function (media) {
+								if (!media) {
+									return;
+								}
+
+								var lines = input.value.split(/\r?\n/).map(function (line) {
+									return line.trim();
+								}).filter(Boolean);
+
+								if (lines.indexOf(String(media.id)) === -1) {
+									lines.push(String(media.id));
+								}
+
+								input.value = lines.join('\n');
+							}, { title: 'افزودن به گالری' });
+						});
+					});
+
+					scope.querySelectorAll('[data-color-for]').forEach(function (picker) {
+						if (picker.dataset.bound) {
+							return;
+						}
+						picker.dataset.bound = '1';
+
+						picker.addEventListener('input', function () {
+							var key = picker.getAttribute('data-color-for');
+							var input = scope.querySelector('[data-field="' + key + '"]');
+
+							if (input) {
+								input.value = picker.value;
+							}
+						});
+					});
+				}
+
+				bindFieldControls(root);
 
 				/* --- جمع‌آوری داده --- */
 				function collect() {

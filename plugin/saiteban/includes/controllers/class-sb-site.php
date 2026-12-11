@@ -194,7 +194,40 @@ class SB_Site {
 			'front_page'       => 'posts' === get_option( 'show_on_front' ) ? 'posts' : (int) get_option( 'page_on_front' ),
 			'front_page_id'    => (int) get_option( 'page_on_front' ),
 			'posts_page_id'    => (int) get_option( 'page_for_posts' ),
-			'editable'         => array( 'title', 'tagline', 'posts_per_page', 'comments_open', 'users_can_register', 'default_role', 'front_page_id', 'date_format', 'time_format', 'admin_email' ),
+			// خواندن/نوشتن.
+			'blog_public'      => (int) get_option( 'blog_public', 1 ),
+			'blog_charset'     => (string) get_option( 'blog_charset' ),
+			'show_on_front'    => (string) get_option( 'show_on_front' ),
+
+			// پیوند یکتا.
+			'permalink_structure' => (string) get_option( 'permalink_structure' ),
+			'category_base'    => (string) get_option( 'category_base' ),
+			'tag_base'         => (string) get_option( 'tag_base' ),
+
+			// گفت‌وگو.
+			'comment_registration' => (int) get_option( 'comment_registration' ),
+			'close_comments_for_old_posts' => (int) get_option( 'close_comments_for_old_posts' ),
+			'close_comments_days_old'      => (int) get_option( 'close_comments_days_old', 14 ),
+			'comment_order'    => (string) get_option( 'comment_order', 'asc' ),
+			'comment_moderation' => (int) get_option( 'comment_moderation' ),
+
+			// رسانه.
+			'thumbnail_size_w' => (int) get_option( 'thumbnail_size_w', 150 ),
+			'thumbnail_size_h' => (int) get_option( 'thumbnail_size_h', 150 ),
+			'medium_size_w'    => (int) get_option( 'medium_size_w', 300 ),
+			'medium_size_h'    => (int) get_option( 'medium_size_h', 300 ),
+			'large_size_w'     => (int) get_option( 'large_size_w', 1024 ),
+			'large_size_h'     => (int) get_option( 'large_size_h', 1024 ),
+
+			'editable'         => array(
+				'title', 'tagline', 'posts_per_page', 'comments_open', 'users_can_register',
+				'default_role', 'front_page_id', 'date_format', 'time_format', 'admin_email',
+				'blog_public', 'permalink', 'category_base', 'tag_base',
+				'comment_registration', 'close_comments_for_old_posts', 'close_comments_days_old',
+				'comment_order', 'comment_moderation',
+				'thumbnail_size_w', 'thumbnail_size_h', 'medium_size_w', 'medium_size_h',
+				'large_size_w', 'large_size_h',
+			),
 			'can_edit'         => current_user_can( 'manage_options' ),
 			'roles'            => array_map(
 				static function ( $role ) {
@@ -280,7 +313,59 @@ class SB_Site {
 			}
 		}
 
+		if ( $request->has_param( 'blog_public' ) ) {
+			update_option( 'blog_public', filter_var( $request->get_param( 'blog_public' ), FILTER_VALIDATE_BOOLEAN ) ? 1 : 0 );
+			$changes[] = 'دیده‌شدن در موتور جست‌وجو';
+		}
+
+		if ( $request->has_param( 'permalink' ) ) {
+			$structure = (string) $request->get_param( 'permalink' );
+			$allowed   = array( '', '/%postname%/', '/%year%/%monthnum%/%postname%/', '/archives/%post_id%', '/%category%/%postname%/' );
+
+			if ( in_array( $structure, $allowed, true ) ) {
+				update_option( 'permalink_structure', $structure );
+				$changes[] = 'ساختار پیوند یکتا';
+			}
+		}
+
+		foreach ( array( 'category_base', 'tag_base' ) as $base_key ) {
+			if ( $request->has_param( $base_key ) ) {
+				update_option( $base_key, sanitize_title( (string) $request->get_param( $base_key ) ) );
+				$changes[] = 'پیشوند نشانی';
+			}
+		}
+
+		foreach ( array( 'comment_registration', 'close_comments_for_old_posts', 'comment_moderation' ) as $flag ) {
+			if ( $request->has_param( $flag ) ) {
+				update_option( $flag, filter_var( $request->get_param( $flag ), FILTER_VALIDATE_BOOLEAN ) ? 1 : 0 );
+				$changes[] = 'تنظیم گفت‌وگو';
+			}
+		}
+
+		if ( $request->has_param( 'close_comments_days_old' ) ) {
+			update_option( 'close_comments_days_old', max( 0, min( 365, (int) $request->get_param( 'close_comments_days_old' ) ) ) );
+			$changes[] = 'بستن دیدگاه قدیمی';
+		}
+
+		if ( $request->has_param( 'comment_order' ) ) {
+			$order = 'desc' === (string) $request->get_param( 'comment_order' ) ? 'desc' : 'asc';
+			update_option( 'comment_order', $order );
+			$changes[] = 'ترتیب دیدگاه‌ها';
+		}
+
+		foreach ( array( 'thumbnail_size_w', 'thumbnail_size_h', 'medium_size_w', 'medium_size_h', 'large_size_w', 'large_size_h' ) as $size_key ) {
+			if ( $request->has_param( $size_key ) ) {
+				update_option( $size_key, max( 0, min( 4000, (int) $request->get_param( $size_key ) ) ) );
+				$changes[] = 'اندازه تصویرها';
+			}
+		}
+
 		if ( $changes ) {
+			// تغییر ساختار پیوند یکتا نیاز به بازسازی قواعد دارد.
+			if ( in_array( 'ساختار پیوند یکتا', $changes, true ) || in_array( 'پیشوند نشانی', $changes, true ) ) {
+				SB_Install::queue_rewrite_refresh();
+			}
+
 			SB_Activity::log( 'site_settings_updated', 'site', 0, 'تغییر تنظیمات: ' . implode( '، ', $changes ) );
 		}
 

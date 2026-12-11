@@ -17,6 +17,9 @@
 		if (modules.media) {
 			links.push({ path: 'media', icon: 'image', title: 'رسانه', sub: 'آپلود و مدیریت فایل' });
 		}
+		if (modules.content) {
+			links.push({ path: 'terms', icon: 'tag', title: 'طبقه‌بندی‌ها', sub: 'دسته، برچسب، ژانر و هر تاکسونومی' });
+		}
 		if (modules.comments) {
 			links.push({ path: 'comments', icon: 'comment', title: 'دیدگاه‌ها', sub: 'تأیید و پاسخ' });
 		}
@@ -31,6 +34,8 @@
 		}
 		if (modules.site) {
 			links.push({ path: 'site', icon: 'globe', title: 'سایت و قالب', sub: 'نمای کلی، قالب، تنظیمات، لاگ' });
+			links.push({ path: 'menus', icon: 'list', title: 'منوها', sub: 'آیتم‌های منوی سایت' });
+			links.push({ path: 'widgets', icon: 'grid', title: 'ویجت‌ها', sub: 'نواحی قالب و ویجت‌ها' });
 		}
 
 		if (modules.site) {

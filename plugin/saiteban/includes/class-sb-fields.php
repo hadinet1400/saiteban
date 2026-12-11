@@ -4,17 +4,19 @@
  *
  * چرا؟
  * هر سایت فیلدهای خودش را دارد: سایت فیلم «ژانر» و «لینک تماشا»، سایت خبری
- * «لید» و «منبع»، و اگر ACF یا CMB2 نصب باشد ممکن است ده‌ها فیلد دلخواه
- * داشته باشد. اگر اپ فقط فیلدهای ثابت را نشان دهد، کاربر مجبور است برای
- * بقیه سراغ پیشخوان برود.
+ * «لید» و «منبع»، و اگر ACF، JetEngine، Pods، Meta Box یا CMB2 نصب باشد
+ * ممکن است ده‌ها فیلد دلخواه داشته باشد. اگر اپ فقط فیلدهای ثابت را نشان دهد،
+ * کاربر مجبور است برای بقیه سراغ پیشخوان برود.
  *
- * این کلاس از سه منبع واقعی سایت فیلد می‌خواند:
- *   ۱. فیلدهای ثبت‌شده با register_post_meta و show_in_rest (راه رسمی وردپرس)
- *   ۲. فیلدهای ACF و CMB2 اگر نصب باشند
- *   ۳. کلیدهای متایی که واقعاً روی نوشته‌های همین سایت ذخیره شده‌اند
+ * این کلاس از همه منابع واقعی سایت فیلد می‌خواند:
+ *   ۱. فیلدهای ثبت‌شده با register_post_meta (راه رسمی وردپرس)
+ *   ۲. ACF، CMB2، JetEngine، Pods، Meta Box و Toolset
+ *   ۳. فیلدهای سئو (Yoast، Rank Math، AIOSEO)
+ *   ۴. هر کلید متایی که واقعاً روی نوشته‌های همین سایت ذخیره شده است
  *
  * خروجی، فهرستی از فیلدها با نام، برچسب، نوع (متن، عدد، تاریخ، انتخاب،
- * چک‌باکس، متن بلند) و گزینه‌های ممکن است؛ اپ همان را به فرم تبدیل می‌کند.
+ * چک‌باکس، متن بلند، تکرارشونده، گالری) و گزینه‌های ممکن است؛ اپ همان را
+ * به فرم تبدیل می‌کند.
  *
  * @package Siteban
  */
@@ -29,6 +31,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 class SB_Fields {
 
 	const CACHE_KEY = 'sb_fields_map';
+	const CACHE_TTL = 600;
 
 	/**
 	 * پیشوندهایی که فیلد فرم نیستند.
@@ -38,7 +41,19 @@ class SB_Fields {
 	 * _film_genre یا _news_source)؛ رد کردن همه آن‌ها باعث می‌شد فیلدهای
 	 * واقعی سایت در اپ دیده نشوند.
 	 */
-	const IGNORE_PREFIXES = array( 'sb_', 'wp_', 'rank_math', 'yoast', 'elementor', 'sitepress', 'polylang', '_transient', '_site_transient' );
+	const IGNORE_PREFIXES = array(
+		'sb_',
+		'wp_',
+		'rank_math_',
+		'yoast',
+		'elementor',
+		'sitepress',
+		'polylang',
+		'_transient',
+		'_site_transient',
+		'_wp_session',
+		'_pods_',
+	);
 
 	/** کلیدهای پرکاربرد خود وردپرس/افزونه‌ها که فرم نیستند. */
 	const IGNORE_KEYS = array(
@@ -59,8 +74,12 @@ class SB_Fields {
 		'_menu_item_xfn',
 		'_menu_item_url',
 		'_customize_changeset_uuid',
+		'_wp_attached_file',
+		'_wp_attachment_metadata',
+		'_wp_attachment_image_alt',
+		'_wp_desired_post_slug',
+		'_aioseo_',
 		'_jetpack_',
-		'_yoast_wpseo_',
 		'total_sales',
 		'_sku',
 		'_price',
@@ -77,6 +96,11 @@ class SB_Fields {
 		'_product_image_gallery',
 		'_wc_average_rating',
 		'_wc_review_count',
+		'_wp_old_slug',
+		'_yoast_wpseo_content_score',
+		'_yoast_wpseo_estimated-reading-time-minutes',
+		'_yoast_wpseo_wordproof',
+		'_yoast_indexnow_last_ping',
 	);
 
 	/**
@@ -100,11 +124,18 @@ class SB_Fields {
 		// ۱) فیلدهای ثبت‌شده در وردپرس (بیشترین اعتبار).
 		$fields = array_merge( $fields, self::registered_meta( $post_type ) );
 
-		// ۲) فیلدهای ACF و CMB2.
+		// ۲) فیلدهای افزونه‌های فیلدساز.
 		$fields = array_merge( $fields, self::acf_fields( $post_type ) );
+		$fields = array_merge( $fields, self::jetengine_fields( $post_type ) );
+		$fields = array_merge( $fields, self::pods_fields( $post_type ) );
+		$fields = array_merge( $fields, self::metabox_fields( $post_type ) );
+		$fields = array_merge( $fields, self::toolset_fields( $post_type ) );
 		$fields = array_merge( $fields, self::cmb2_fields( $post_type ) );
 
-		// ۳) فیلدهایی که واقعاً در دیتابیس همین سایت هستند.
+		// ۳) فیلدهای سئو (فقط اگر افزونه‌اش فعال باشد).
+		$fields = array_merge( $fields, self::seo_fields() );
+
+		// ۴) فیلدهایی که واقعاً در دیتابیس همین سایت هستند.
 		$fields = array_merge( $fields, self::discovered_meta( $post_type ) );
 
 		// حذف تکراری‌ها (اولویت با ثبت‌شده‌ها).
@@ -112,17 +143,33 @@ class SB_Fields {
 		$seen   = array();
 
 		foreach ( $fields as $field ) {
-			$key = (string) $field['key'];
+			$key = isset( $field['key'] ) ? (string) $field['key'] : '';
 
 			if ( '' === $key || isset( $seen[ $key ] ) ) {
 				continue;
 			}
 
 			$seen[ $key ] = true;
-			$unique[]     = $field;
+
+			$field = wp_parse_args(
+				$field,
+				array(
+					'key'      => $key,
+					'label'    => self::human_label( $key ),
+					'type'     => 'text',
+					'options'  => array(),
+					'group'    => 'فیلدهای سایت',
+					'priority' => 40,
+					'source'   => 'discovered',
+					'multiple' => false,
+					'help'     => '',
+				)
+			);
+
+			$unique[] = $field;
 		}
 
-		// مرتب‌سازی: فیلدهای دارای برچسب فارسی/معنادار اول.
+		// مرتب‌سازی: فیلدهای دارای برچسب معنادار و منابع معتبر اول.
 		usort(
 			$unique,
 			static function ( $a, $b ) {
@@ -132,7 +179,7 @@ class SB_Fields {
 
 		$cache[ $post_type ] = $unique;
 
-		set_transient( self::CACHE_KEY, $cache, HOUR_IN_SECONDS );
+		set_transient( self::CACHE_KEY, $cache, self::CACHE_TTL );
 
 		return $unique;
 	}
@@ -159,9 +206,10 @@ class SB_Fields {
 				'label'    => self::human_label( $key ),
 				'type'     => self::guess_type( $key, $type ),
 				'options'  => array(),
-				'group'    => 'وردپرس',
+				'group'    => 'فیلدهای وردپرس',
 				'priority' => 100,
 				'source'   => 'registered',
+				'multiple' => in_array( $type, array( 'array', 'object' ), true ),
 			);
 		}
 
@@ -192,7 +240,13 @@ class SB_Fields {
 				continue;
 			}
 
-			$fields = acf_get_fields( $group['ID'] );
+			$fields = array();
+
+			try {
+				$fields = acf_get_fields( $group['ID'] );
+			} catch ( Throwable $error ) {
+				continue;
+			}
 
 			foreach ( (array) $fields as $field ) {
 				if ( empty( $field['name'] ) ) {
@@ -205,10 +259,228 @@ class SB_Fields {
 					'type'     => self::acf_type( isset( $field['type'] ) ? $field['type'] : 'text' ),
 					'options'  => self::acf_options( isset( $field['choices'] ) ? $field['choices'] : array() ),
 					'group'    => isset( $group['title'] ) ? (string) $group['title'] : 'ACF',
-					'priority' => 90,
+					'priority' => 95,
 					'source'   => 'acf',
+					'multiple' => in_array( isset( $field['type'] ) ? $field['type'] : '', array( 'repeater', 'gallery', 'checkbox', 'select' ), true )
+						&& ! empty( $field['multiple'] ),
+					'help'     => isset( $field['instructions'] ) ? wp_strip_all_tags( (string) $field['instructions'] ) : '',
 				);
 			}
+		}
+
+		return $out;
+	}
+
+	/**
+	 * فیلدهای JetEngine.
+	 *
+	 * JetEngine متاباکس‌ها را در هوک `jet-engine/meta-boxes/register-instances`
+	 * ثبت می‌کند و در `jet_engine()->meta_boxes->get_meta_boxes()` در دسترس‌اند.
+	 *
+	 * @param string $post_type نوع.
+	 * @return array
+	 */
+	private static function jetengine_fields( $post_type ) {
+		if ( ! function_exists( 'jet_engine' ) ) {
+			return array();
+		}
+
+		$boxes = array();
+
+		try {
+			$engine = jet_engine();
+
+			if ( ! $engine || empty( $engine->meta_boxes ) || ! method_exists( $engine->meta_boxes, 'get_meta_boxes' ) ) {
+				return array();
+			}
+
+			$boxes = (array) $engine->meta_boxes->get_meta_boxes();
+		} catch ( Throwable $error ) {
+			return array();
+		}
+
+		$out = array();
+
+		foreach ( $boxes as $box ) {
+			if ( ! is_array( $box ) || empty( $box['meta_fields'] ) ) {
+				continue;
+			}
+
+			// فقط باکس‌هایی که برای این نوع محتوا ساخته شده‌اند.
+			$args = isset( $box['args'] ) && is_array( $box['args'] ) ? $box['args'] : array();
+			$for  = isset( $args['allowed_post_type'] ) ? (array) $args['allowed_post_type'] : array();
+
+			if ( ! empty( $for ) && ! in_array( $post_type, $for, true ) ) {
+				continue;
+			}
+
+			$title = isset( $box['name'] ) ? (string) $box['name'] : 'JetEngine';
+
+			foreach ( (array) $box['meta_fields'] as $field ) {
+				if ( ! is_array( $field ) || empty( $field['name'] ) ) {
+					continue;
+				}
+
+				$type = isset( $field['type'] ) ? (string) $field['type'] : 'text';
+
+				$out[] = array(
+					'key'      => (string) $field['name'],
+					'label'    => isset( $field['title'] ) && '' !== $field['title'] ? (string) $field['title'] : self::human_label( $field['name'] ),
+					'type'     => self::jet_type( $type ),
+					'options'  => self::jet_options( isset( $field['options'] ) ? $field['options'] : array() ),
+					'group'    => $title,
+					'priority' => 92,
+					'source'   => 'jetengine',
+					'multiple' => in_array( $type, array( 'repeater', 'gallery', 'checkbox', 'media' ), true ),
+					'help'     => isset( $field['desc'] ) ? wp_strip_all_tags( (string) $field['desc'] ) : '',
+				);
+			}
+		}
+
+		return $out;
+	}
+
+	/**
+	 * فیلدهای Pods.
+	 *
+	 * @param string $post_type نوع.
+	 * @return array
+	 */
+	private static function pods_fields( $post_type ) {
+		if ( ! function_exists( 'pods_api' ) ) {
+			return array();
+		}
+
+		try {
+			$api  = pods_api();
+			$pod  = $api->load_pod( array( 'name' => $post_type ), false );
+		} catch ( Throwable $error ) {
+			return array();
+		}
+
+		if ( empty( $pod ) || empty( $pod['fields'] ) ) {
+			return array();
+		}
+
+		$out = array();
+
+		foreach ( (array) $pod['fields'] as $name => $field ) {
+			if ( ! is_array( $field ) || '' === (string) $name || 0 === strpos( (string) $name, 'pods_' ) ) {
+				continue;
+			}
+
+			$type = isset( $field['type'] ) ? (string) $field['type'] : 'text';
+
+			$out[] = array(
+				'key'      => (string) $name,
+				'label'    => isset( $field['label'] ) && '' !== $field['label'] ? (string) $field['label'] : self::human_label( $name ),
+				'type'     => self::pods_type( $type ),
+				'options'  => self::jet_options( isset( $field['options'] ) ? $field['options'] : array() ),
+				'group'    => isset( $pod['label'] ) ? (string) $pod['label'] : 'Pods',
+				'priority' => 90,
+				'source'   => 'pods',
+				'multiple' => in_array( $type, array( 'file', 'avatar', 'pick', 'checkbox' ), true ) && ! empty( $field['options']['multiple'] ),
+				'help'     => isset( $field['description'] ) ? wp_strip_all_tags( (string) $field['description'] ) : '',
+			);
+		}
+
+		return $out;
+	}
+
+	/**
+	 * فیلدهای Meta Box.
+	 *
+	 * @param string $post_type نوع.
+	 * @return array
+	 */
+	private static function metabox_fields( $post_type ) {
+		if ( ! function_exists( 'rwmb_get_registry' ) ) {
+			return array();
+		}
+
+		try {
+			$registry = rwmb_get_registry( 'field' );
+			$all      = method_exists( $registry, 'all' ) ? $registry->all() : array();
+		} catch ( Throwable $error ) {
+			return array();
+		}
+
+		$out = array();
+
+		foreach ( (array) $all as $key => $field ) {
+			if ( ! is_array( $field ) ) {
+				continue;
+			}
+
+			$types = isset( $field['post_types'] ) ? (array) $field['post_types'] : array();
+
+			if ( ! empty( $types ) && ! in_array( $post_type, $types, true ) ) {
+				continue;
+			}
+
+			if ( self::is_ignored( $key ) ) {
+				continue;
+			}
+
+			$type = isset( $field['type'] ) ? (string) $field['type'] : 'text';
+
+			$out[] = array(
+				'key'      => (string) $key,
+				'label'    => isset( $field['name'] ) ? (string) $field['name'] : self::human_label( $key ),
+				'type'     => self::metabox_type( $type ),
+				'options'  => self::jet_options( isset( $field['options'] ) ? $field['options'] : array() ),
+				'group'    => isset( $field['group_title'] ) ? (string) $field['group_title'] : 'Meta Box',
+				'priority' => 88,
+				'source'   => 'metabox',
+				'multiple' => in_array( $type, array( 'image_advanced', 'file_advanced', 'checkbox_list', 'select_advanced' ), true ),
+			);
+		}
+
+		return $out;
+	}
+
+	/**
+	 * فیلدهای Toolset Types.
+	 *
+	 * @param string $post_type نوع.
+	 * @return array
+	 */
+	private static function toolset_fields( $post_type ) {
+		if ( ! defined( 'WPCF_VERSION' ) ) {
+			return array();
+		}
+
+		$groups = get_option( 'wpcf-custom-fields', array() );
+
+		if ( ! is_array( $groups ) || empty( $groups ) ) {
+			return array();
+		}
+
+		$out = array();
+
+		foreach ( $groups as $slug => $field ) {
+			if ( ! is_array( $field ) ) {
+				continue;
+			}
+
+			$types = isset( $field['data']['controlled'] ) ? (array) $field['data']['controlled'] : array();
+
+			if ( ! empty( $types ) && ! in_array( $post_type, $types, true ) ) {
+				continue;
+			}
+
+			$type = isset( $field['type'] ) ? (string) $field['type'] : 'text';
+
+			$out[] = array(
+				'key'      => (string) $slug,
+				'label'    => isset( $field['name'] ) ? (string) $field['name'] : self::human_label( $slug ),
+				'type'     => self::toolset_type( $type ),
+				'options'  => array(),
+				'group'    => 'Toolset',
+				'priority' => 86,
+				'source'   => 'toolset',
+				'multiple' => in_array( $type, array( 'checkboxes', 'multiple' ), true ),
+			);
 		}
 
 		return $out;
@@ -249,16 +521,73 @@ class SB_Fields {
 					continue;
 				}
 
+				$type = isset( $field['type'] ) ? (string) $field['type'] : 'text';
+
 				$out[] = array(
 					'key'      => (string) $field['id'],
 					'label'    => isset( $field['name'] ) ? (string) $field['name'] : self::human_label( $field['id'] ),
-					'type'     => self::guess_type( $field['id'], isset( $field['type'] ) ? $field['type'] : 'text' ),
+					'type'     => self::guess_type( $field['id'], $type ),
 					'options'  => self::acf_options( isset( $field['options'] ) ? $field['options'] : array() ),
 					'group'    => $box->prop( 'title' ) ? (string) $box->prop( 'title' ) : 'CMB2',
 					'priority' => 85,
 					'source'   => 'cmb2',
+					'multiple' => in_array( $type, array( 'file_list', 'group', 'multicheck' ), true ),
+					'help'     => isset( $field['desc'] ) ? wp_strip_all_tags( (string) $field['desc'] ) : '',
 				);
 			}
+		}
+
+		return $out;
+	}
+
+	/**
+	 * فیلدهای سئو.
+	 *
+	 * @return array
+	 */
+	private static function seo_fields() {
+		$out = array();
+
+		$known = array(
+			'_yoast_wpseo_title'     => array( 'عنوان سئو', 'yoast' ),
+			'_yoast_wpseo_metadesc'  => array( 'توضیح متا', 'yoast' ),
+			'_yoast_wpseo_focuskw'   => array( 'کلمه کلیدی اصلی', 'yoast' ),
+			'_yoast_wpseo_canonical' => array( 'نشانی کانونیکال', 'yoast' ),
+			'rank_math_title'        => array( 'عنوان سئو', 'rankmath' ),
+			'rank_math_description'  => array( 'توضیح متا', 'rankmath' ),
+			'rank_math_focus_keyword' => array( 'کلمه کلیدی اصلی', 'rankmath' ),
+			'rank_math_canonical_url' => array( 'نشانی کانونیکال', 'rankmath' ),
+		);
+
+		$active = array();
+
+		if ( defined( 'WPSEO_VERSION' ) ) {
+			$active[] = 'yoast';
+		}
+
+		if ( class_exists( 'RankMath' ) || defined( 'RANK_MATH_VERSION' ) ) {
+			$active[] = 'rankmath';
+		}
+
+		if ( empty( $active ) ) {
+			return array();
+		}
+
+		foreach ( $known as $key => $info ) {
+			if ( ! in_array( $info[1], $active, true ) ) {
+				continue;
+			}
+
+			$out[] = array(
+				'key'      => $key,
+				'label'    => $info[0],
+				'type'     => in_array( $key, array( '_yoast_wpseo_metadesc', 'rank_math_description' ), true ) ? 'textarea' : 'text',
+				'options'  => array(),
+				'group'    => 'سئو',
+				'priority' => 80,
+				'source'   => 'seo',
+				'multiple' => false,
+			);
 		}
 
 		return $out;
@@ -273,12 +602,13 @@ class SB_Fields {
 	private static function discovered_meta( $post_type ) {
 		global $wpdb;
 
-		// فقط نوشته‌های منتشرشده اخیر؛ نه کل جدول.
+		// نوشته‌های اخیر در همه وضعیت‌ها: پیش‌نویس و در انتظار هم فیلد دارند.
 		$post_ids = $wpdb->get_col(
 			$wpdb->prepare(
 				"SELECT ID FROM {$wpdb->posts}
-				WHERE post_type = %s AND post_status = 'publish'
-				ORDER BY post_date DESC LIMIT 60",
+				WHERE post_type = %s
+				AND post_status IN ( 'publish', 'draft', 'pending', 'private', 'future' )
+				ORDER BY post_date DESC LIMIT 120",
 				$post_type
 			)
 		);
@@ -291,9 +621,8 @@ class SB_Fields {
 		$list = implode( ',', $ids );
 
 		// کلیدهایی که روی چند نوشته تکرار شده‌اند فیلد واقعی‌اند؛ متای یک‌بارمصرف
-		// فیلد نیست. روی سایت‌های کوچک که نوشته کم دارند، تکرار یک‌بار هم کافی است
-		// تا فیلدهای قالب/افزونه از دست نروند.
-		$min_used = count( $ids ) >= 5 ? 2 : 1;
+		// فیلد نیست. روی سایت‌های کوچک تکرار یک‌بار هم کافی است.
+		$min_used = count( $ids ) >= 8 ? 2 : 1;
 
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
@@ -303,7 +632,7 @@ class SB_Fields {
 				GROUP BY meta_key
 				HAVING used >= %d
 				ORDER BY used DESC
-				LIMIT 80", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				LIMIT 150", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				$min_used
 			),
 			ARRAY_A
@@ -326,20 +655,54 @@ class SB_Fields {
 				)
 			);
 
+			$type = self::detect_from_value( $key, $sample );
+
 			$out[] = array(
 				'key'      => $key,
 				'label'    => self::human_label( $key ),
-				'type'     => self::detect_from_value( $key, $sample ),
-				'options'  => array(),
+				'type'     => $type,
+				'options'  => self::options_from_value( $sample ),
 				'group'    => 'فیلدهای سایت',
 				'priority' => 50,
 				'source'   => 'discovered',
+				'multiple' => 'list' === $type || 'repeater' === $type,
 				'used'     => (int) $row['used'],
 			);
 		}
 
-		// فیلدهای فرم سازها (مثلاً Contact Form) و ساختمان تکراری‌های برچسب‌دار.
 		return $out;
+	}
+
+	/**
+	 * ساخت گزینه‌های انتخابی از یک مقدار تکرارشونده.
+	 *
+	 * @param mixed $sample نمونه.
+	 * @return array
+	 */
+	private static function options_from_value( $sample ) {
+		$sample = (string) $sample;
+
+		// آرایه سریالی‌شده: کلیدها گزینه‌اند.
+		if ( preg_match( '/^a:\d+:\{/', $sample ) ) {
+			$value = maybe_unserialize( $sample );
+
+			if ( is_array( $value ) && count( $value ) <= 40 ) {
+				$out = array();
+
+				foreach ( $value as $key => $item ) {
+					if ( is_scalar( $item ) && ! is_int( $key ) ) {
+						$out[] = array(
+							'value' => (string) $key,
+							'label' => (string) $item,
+						);
+					}
+				}
+
+				return $out;
+			}
+		}
+
+		return array();
 	}
 
 	/**
@@ -356,7 +719,7 @@ class SB_Fields {
 		}
 
 		// کلیدهای داخلی خود وردپرس و ابزارهای سئو.
-		foreach ( array( '_yoast_wpseo', '_rank_math', '_aioseo', '_jetpack', '_elementor', '_wp_', '_edit_', '_thumbnail_', '_menu_item_' ) as $internal ) {
+		foreach ( array( '_yoast_wpseo_content_score', '_rank_math_internal', '_aioseo_', '_elementor_', '_wp_', '_edit_', '_thumbnail_', '_menu_item_', '_oembed_', '_wpcom_' ) as $internal ) {
 			if ( 0 === strpos( $key, $internal ) ) {
 				return true;
 			}
@@ -386,45 +749,64 @@ class SB_Fields {
 		$key = (string) $key;
 
 		$known = array(
-			'genre'      => 'ژانر',
-			'genres'     => 'ژانرها',
-			'rating'     => 'امتیاز',
-			'year'       => 'سال',
+			'genre'        => 'ژانر',
+			'genres'       => 'ژانرها',
+			'rating'       => 'امتیاز',
+			'year'         => 'سال',
 			'release_year' => 'سال انتشار',
-			'duration'   => 'مدت زمان',
-			'runtime'    => 'مدت زمان',
-			'quality'    => 'کیفیت',
-			'director'   => 'کارگردان',
-			'cast'       => 'بازیگران',
-			'actors'     => 'بازیگران',
-			'country'    => 'کشور',
-			'language'   => 'زبان',
-			'subtitle'   => 'زیرنویس',
-			'imdb'       => 'شناسه IMDb',
-			'imdb_id'    => 'شناسه IMDb',
-			'trailer'    => 'تریلر',
-			'watch_url'  => 'لینک تماشا',
-			'video_url'  => 'لینک ویدیو',
-			'download'   => 'لینک دانلود',
-			'downloads'  => 'لینک‌های دانلود',
-			'episode'    => 'شماره قسمت',
-			'season'     => 'فصل',
-			'source'     => 'منبع',
-			'author_name' => 'نام نویسنده',
-			'location'   => 'مکان',
-			'breaking'   => 'خبر فوری',
-			'lead'       => 'لید خبر',
-			'price'      => 'قیمت',
-			'brand'      => 'برند',
-			'sku'        => 'کد محصول',
-			'stock'      => 'موجودی',
-			'color'      => 'رنگ',
-			'size'       => 'اندازه',
-			'weight'     => 'وزن',
-			'address'    => 'آدرس',
-			'phone'      => 'تلفن',
-			'email'      => 'ایمیل',
-			'website'    => 'وب‌سایت',
+			'duration'     => 'مدت زمان',
+			'runtime'      => 'مدت زمان',
+			'quality'      => 'کیفیت',
+			'director'     => 'کارگردان',
+			'cast'         => 'بازیگران',
+			'actors'       => 'بازیگران',
+			'country'      => 'کشور',
+			'language'     => 'زبان',
+			'subtitle'     => 'زیرنویس',
+			'imdb'         => 'شناسه IMDb',
+			'imdb_id'      => 'شناسه IMDb',
+			'trailer'      => 'تریلر',
+			'watch_url'    => 'لینک تماشا',
+			'video_url'    => 'لینک ویدیو',
+			'download'     => 'لینک دانلود',
+			'downloads'    => 'لینک‌های دانلود',
+			'episode'      => 'شماره قسمت',
+			'season'       => 'فصل',
+			'source'       => 'منبع',
+			'author_name'  => 'نام نویسنده',
+			'location'     => 'مکان',
+			'breaking'     => 'خبر فوری',
+			'lead'         => 'لید خبر',
+			'price'        => 'قیمت',
+			'brand'        => 'برند',
+			'sku'          => 'کد محصول',
+			'stock'        => 'موجودی',
+			'color'        => 'رنگ',
+			'size'         => 'اندازه',
+			'weight'       => 'وزن',
+			'address'      => 'آدرس',
+			'phone'        => 'تلفن',
+			'email'        => 'ایمیل',
+			'website'      => 'وب‌سایت',
+			'gallery'      => 'گالری تصاویر',
+			'attachment'   => 'فایل پیوست',
+			'embed'        => 'کد جای‌گذاری',
+			'iframe'       => 'کد iframe',
+			'shortcode'    => 'کد کوتاه',
+			'map'          => 'نقشه',
+			'latitude'     => 'عرض جغرافیایی',
+			'longitude'    => 'طول جغرافیایی',
+			'producer'     => 'تهیه‌کننده',
+			'writer'       => 'نویسنده فیلمنامه',
+			'composer'     => 'آهنگساز',
+			'network'      => 'شبکه پخش',
+			'status'       => 'وضعیت',
+			'label'        => 'برچسب',
+			'badge'        => 'نشان',
+			'summary'      => 'خلاصه',
+			'description'  => 'توضیحات',
+			'notes'        => 'یادداشت',
+			'custom'       => 'دلخواه',
 		);
 
 		$lower = strtolower( $key );
@@ -433,9 +815,25 @@ class SB_Fields {
 			return $known[ $lower ];
 		}
 
-		// pre_/post_ و کاراکترهای جداکننده.
-		$clean = preg_replace( '/^(pre|post|meta|field)[_-]/i', '', $key );
-		$clean = str_replace( array( '-', '_' ), ' ', (string) $clean );
+		// کلیدهای پیشونددار: _movie_year → movie year → «سال فیلم» نمی‌شود،
+		// ولی حداقل خواناست.
+		$clean = preg_replace( '/^(pre|post|meta|field|cf)[_-]/i', '', $key );
+		$clean = ltrim( (string) $clean, '_' );
+
+		// اگر بخش دوم کلید خودش شناخته‌شده بود (مثل _movie_year → year)، همان را بده.
+		$parts = preg_split( '/[_-]+/', $clean );
+
+		if ( is_array( $parts ) ) {
+			foreach ( array_reverse( $parts ) as $part ) {
+				$part = strtolower( $part );
+
+				if ( isset( $known[ $part ] ) ) {
+					return $known[ $part ];
+				}
+			}
+		}
+
+		$clean = str_replace( array( '-', '_' ), ' ', $clean );
 		$clean = trim( $clean );
 
 		return '' !== $clean ? $clean : $key;
@@ -449,8 +847,8 @@ class SB_Fields {
 	 * @return string
 	 */
 	private static function guess_type( $key, $type = 'string' ) {
-		$key   = strtolower( (string) $key );
-		$type  = strtolower( (string) $type );
+		$key  = strtolower( (string) $key );
+		$type = strtolower( (string) $type );
 
 		if ( in_array( $type, array( 'boolean', 'bool' ), true ) ) {
 			return 'toggle';
@@ -464,7 +862,15 @@ class SB_Fields {
 			return 'list';
 		}
 
-		if ( preg_match( '/rating|score|_price|amount|count|stock|year|episode|season|weight|size/i', $key ) ) {
+		if ( in_array( $type, array( 'image', 'gallery', 'file' ), true ) ) {
+			return 'image';
+		}
+
+		if ( preg_match( '/color|colour/', $key ) ) {
+			return 'color';
+		}
+
+		if ( preg_match( '/rating|score|_price|amount|count|stock|episode|season|weight|size/i', $key ) ) {
 			return preg_match( '/rating|score/', $key ) ? 'number' : 'text';
 		}
 
@@ -472,11 +878,15 @@ class SB_Fields {
 			return 'url';
 		}
 
+		if ( preg_match( '/email/', $key ) ) {
+			return 'email';
+		}
+
 		if ( preg_match( '/date|published|release_date/', $key ) ) {
 			return 'date';
 		}
 
-		if ( preg_match( '/description|content|summary|excerpt|lead|cast|plot|story|synopsis/', $key ) ) {
+		if ( preg_match( '/description|content|summary|excerpt|lead|cast|plot|story|synopsis|notes/', $key ) ) {
 			return 'textarea';
 		}
 
@@ -498,12 +908,48 @@ class SB_Fields {
 		$sample = (string) $sample;
 
 		if ( '' !== $sample ) {
+			// مقدار سریالی‌شده.
+			if ( preg_match( '/^a:\d+:\{/', $sample ) ) {
+				$decoded = maybe_unserialize( $sample );
+
+				if ( is_array( $decoded ) ) {
+					// فهرست شناسه تصویر = گالری.
+					$images = array_filter(
+						$decoded,
+						static function ( $item ) {
+							return is_numeric( $item ) && wp_attachment_is_image( (int) $item );
+						}
+					);
+
+					if ( count( $images ) === count( $decoded ) && count( $decoded ) > 0 ) {
+						return 'gallery';
+					}
+
+					// آرایه با کلیدهای رشته‌ای = گروه فیلد.
+					$keys = array_keys( $decoded );
+
+					if ( $keys && ! is_int( $keys[0] ) ) {
+						return 'list';
+					}
+
+					return 'list';
+				}
+			}
+
 			if ( preg_match( '/^\d+$/', $sample ) && strlen( $sample ) <= 6 ) {
-				// عدد کوچک: احتمالاً سال، امتیاز یا تعداد.
+				// شناسه تصویر یا عدد کوچک.
+				if ( wp_attachment_is_image( (int) $sample ) ) {
+					return 'image';
+				}
+
 				return preg_match( '/year|سال/i', $key ) ? 'text' : 'number';
 			}
 
 			if ( preg_match( '#^https?://#i', $sample ) ) {
+				if ( preg_match( '/\.(jpe?g|png|gif|webp|avif)(\?|$)/i', $sample ) ) {
+					return 'image';
+				}
+
 				return 'url';
 			}
 
@@ -511,13 +957,12 @@ class SB_Fields {
 				return 'date';
 			}
 
-			if ( strlen( $sample ) > 180 ) {
-				return 'textarea';
+			if ( preg_match( '/^#[0-9a-f]{3,8}$/i', $sample ) ) {
+				return 'color';
 			}
 
-			// مقدار سریالی‌شده یعنی فهرست.
-			if ( preg_match( '/^a:\d+:\{/', $sample ) ) {
-				return 'list';
+			if ( strlen( $sample ) > 180 || false !== strpos( $sample, "\n" ) ) {
+				return 'textarea';
 			}
 		}
 
@@ -532,27 +977,159 @@ class SB_Fields {
 	 */
 	private static function acf_type( $type ) {
 		$map = array(
-			'text'     => 'text',
-			'textarea' => 'textarea',
-			'wysiwyg'  => 'textarea',
-			'number'   => 'number',
-			'range'    => 'number',
-			'email'    => 'text',
-			'url'      => 'url',
-			'date_picker' => 'date',
-			'time_picker' => 'text',
+			'text'             => 'text',
+			'textarea'         => 'textarea',
+			'wysiwyg'          => 'textarea',
+			'number'           => 'number',
+			'range'            => 'number',
+			'email'            => 'email',
+			'url'              => 'url',
+			'date_picker'      => 'date',
 			'date_time_picker' => 'date',
-			'true_false' => 'toggle',
-			'checkbox' => 'list',
-			'select'   => 'select',
-			'radio'    => 'select',
-			'image'    => 'image',
-			'file'     => 'url',
-			'gallery'  => 'list',
-			'repeater' => 'list',
-			'color_picker' => 'text',
-			'oembed'   => 'url',
-			'link'     => 'url',
+			'time_picker'      => 'text',
+			'true_false'       => 'toggle',
+			'checkbox'         => 'list',
+			'select'           => 'select',
+			'radio'            => 'select',
+			'button_group'     => 'select',
+			'image'            => 'image',
+			'file'             => 'url',
+			'gallery'          => 'gallery',
+			'repeater'         => 'repeater',
+			'group'            => 'list',
+			'flexible_content' => 'repeater',
+			'color_picker'     => 'color',
+			'oembed'           => 'url',
+			'link'             => 'url',
+			'taxonomy'         => 'select',
+			'user'             => 'select',
+			'post_object'      => 'select',
+			'relationship'     => 'select',
+		);
+
+		return isset( $map[ $type ] ) ? $map[ $type ] : 'text';
+	}
+
+	/**
+	 * نگاشت نوع JetEngine.
+	 *
+	 * @param string $type نوع.
+	 * @return string
+	 */
+	private static function jet_type( $type ) {
+		$map = array(
+			'text'       => 'text',
+			'textarea'   => 'textarea',
+			'wysiwyg'    => 'textarea',
+			'number'     => 'number',
+			'range'      => 'number',
+			'email'      => 'email',
+			'url'        => 'url',
+			'date'       => 'date',
+			'time'       => 'text',
+			'datetime-local' => 'date',
+			'switcher'   => 'toggle',
+			'checkbox'   => 'list',
+			'select'     => 'select',
+			'radio'      => 'select',
+			'media'      => 'image',
+			'gallery'    => 'gallery',
+			'repeater'   => 'repeater',
+			'colorpicker' => 'color',
+			'iconpicker' => 'text',
+			'posts'      => 'select',
+			'terms'      => 'select',
+		);
+
+		return isset( $map[ $type ] ) ? $map[ $type ] : 'text';
+	}
+
+	/**
+	 * نگاشت نوع Pods.
+	 *
+	 * @param string $type نوع.
+	 * @return string
+	 */
+	private static function pods_type( $type ) {
+		$map = array(
+			'text'        => 'text',
+			'paragraph'   => 'textarea',
+			'wysiwyg'     => 'textarea',
+			'code'        => 'textarea',
+			'number'      => 'number',
+			'currency'    => 'number',
+			'email'       => 'email',
+			'website'     => 'url',
+			'url'         => 'url',
+			'date'        => 'date',
+			'datetime'    => 'date',
+			'boolean'     => 'toggle',
+			'pick'        => 'select',
+			'file'        => 'image',
+			'avatar'      => 'image',
+			'color'       => 'color',
+			'phone'       => 'text',
+		);
+
+		return isset( $map[ $type ] ) ? $map[ $type ] : 'text';
+	}
+
+	/**
+	 * نگاشت نوع Meta Box.
+	 *
+	 * @param string $type نوع.
+	 * @return string
+	 */
+	private static function metabox_type( $type ) {
+		$map = array(
+			'text'           => 'text',
+			'textarea'       => 'textarea',
+			'wysiwyg'        => 'textarea',
+			'number'         => 'number',
+			'email'          => 'email',
+			'url'            => 'url',
+			'date'           => 'date',
+			'datetime'       => 'date',
+			'time'           => 'text',
+			'checkbox'       => 'toggle',
+			'checkbox_list'  => 'list',
+			'select'         => 'select',
+			'select_advanced' => 'select',
+			'radio'          => 'select',
+			'image'          => 'image',
+			'image_advanced' => 'gallery',
+			'file'           => 'url',
+			'file_advanced'  => 'list',
+			'color'          => 'color',
+			'oembed'         => 'url',
+			'group'          => 'list',
+		);
+
+		return isset( $map[ $type ] ) ? $map[ $type ] : 'text';
+	}
+
+	/**
+	 * نگاشت نوع Toolset.
+	 *
+	 * @param string $type نوع.
+	 * @return string
+	 */
+	private static function toolset_type( $type ) {
+		$map = array(
+			'textfield'   => 'text',
+			'textarea'    => 'textarea',
+			'wysiwyg'     => 'textarea',
+			'numeric'     => 'number',
+			'email'       => 'email',
+			'url'         => 'url',
+			'date'        => 'date',
+			'checkbox'    => 'toggle',
+			'checkboxes'  => 'list',
+			'select'      => 'select',
+			'radio'       => 'select',
+			'image'       => 'image',
+			'file'        => 'url',
+			'colorpicker' => 'color',
 		);
 
 		return isset( $map[ $type ] ) ? $map[ $type ] : 'text';
@@ -578,9 +1155,51 @@ class SB_Fields {
 	}
 
 	/**
+	 * گزینه‌های JetEngine/Pods/Meta Box.
+	 *
+	 * @param mixed $options آرایه.
+	 * @return array
+	 */
+	private static function jet_options( $options ) {
+		$out = array();
+
+		if ( ! is_array( $options ) ) {
+			return $out;
+		}
+
+		// حالت [{value,label}, …].
+		foreach ( $options as $key => $item ) {
+			if ( is_array( $item ) && isset( $item['value'] ) ) {
+				$out[] = array(
+					'value' => (string) $item['value'],
+					'label' => isset( $item['label'] ) ? (string) $item['label'] : (string) $item['value'],
+				);
+				continue;
+			}
+
+			if ( is_scalar( $item ) && ! is_int( $key ) ) {
+				$out[] = array(
+					'value' => (string) $key,
+					'label' => (string) $item,
+				);
+				continue;
+			}
+
+			if ( is_scalar( $item ) ) {
+				$out[] = array(
+					'value' => (string) $item,
+					'label' => (string) $item,
+				);
+			}
+		}
+
+		return $out;
+	}
+
+	/**
 	 * خواندن مقدار همه فیلدهای این نوع برای یک نوشته.
 	 *
-	 * @param int    $post_id شناسه.
+	 * @param int    $post_id   شناسه.
 	 * @param string $post_type نوع.
 	 * @return array
 	 */
@@ -590,13 +1209,9 @@ class SB_Fields {
 		foreach ( self::for_type( $post_type ) as $field ) {
 			$key = (string) $field['key'];
 
-			if ( 'acf' === $field['source'] && function_exists( 'get_field' ) ) {
-				$value = get_field( $key, $post_id );
-			} else {
-				$value = get_post_meta( $post_id, $key, true );
-			}
+			$value = self::read_value( $post_id, $field );
 
-			if ( is_array( $value ) || is_object( $value ) ) {
+			if ( is_array( $value ) ) {
 				$value = self::flatten( $value );
 			}
 
@@ -607,10 +1222,27 @@ class SB_Fields {
 	}
 
 	/**
-	 * ذخیره مقدار فیلدها.
+	 * خواندن خام مقدار یک فیلد.
 	 *
 	 * @param int   $post_id شناسه.
-	 * @param array $values  مقادیر key => value.
+	 * @param array $field   تعریف فیلد.
+	 * @return mixed
+	 */
+	private static function read_value( $post_id, $field ) {
+		$key = (string) $field['key'];
+
+		if ( 'acf' === $field['source'] && function_exists( 'get_field' ) ) {
+			return get_field( $key, $post_id );
+		}
+
+		return get_post_meta( $post_id, $key, true );
+	}
+
+	/**
+	 * ذخیره مقدار فیلدها.
+	 *
+	 * @param int    $post_id   شناسه.
+	 * @param array  $values    مقادیر key => value.
 	 * @param string $post_type نوع.
 	 * @return array کلیدهای ذخیره‌شده.
 	 */
@@ -639,22 +1271,79 @@ class SB_Fields {
 				continue;
 			}
 
-			if ( is_array( $value ) ) {
-				$value = implode( ', ', array_map( 'sanitize_text_field', $value ) );
-			}
+			$field = $allowed[ $key ];
+			$type  = (string) $field['type'];
 
-			$value = wp_kses_post( (string) $value );
+			$clean = self::clean_value( $type, $value );
 
-			if ( 'acf' === $allowed[ $key ]['source'] && function_exists( 'update_field' ) ) {
-				update_field( $key, $value, $post_id );
+			if ( 'acf' === $field['source'] && function_exists( 'update_field' ) ) {
+				update_field( $key, $clean, $post_id );
 			} else {
-				update_post_meta( $post_id, $key, $value );
+				update_post_meta( $post_id, $key, $clean );
 			}
 
 			$saved[] = $key;
 		}
 
 		return $saved;
+	}
+
+	/**
+	 * پاک‌سازی مقدار بر اساس نوع فیلد.
+	 *
+	 * @param string $type  نوع.
+	 * @param mixed  $value مقدار.
+	 * @return mixed
+	 */
+	private static function clean_value( $type, $value ) {
+		if ( is_array( $value ) ) {
+			$items = array();
+
+			foreach ( $value as $item ) {
+				if ( is_scalar( $item ) ) {
+					$items[] = sanitize_text_field( (string) $item );
+				}
+			}
+
+			return $items;
+		}
+
+		$value = (string) $value;
+
+		switch ( $type ) {
+			case 'number':
+				return '' === trim( $value ) ? '' : (string) ( 0 + $value );
+
+			case 'url':
+				return esc_url_raw( trim( $value ) );
+
+			case 'email':
+				return sanitize_email( trim( $value ) );
+
+			case 'color':
+				return preg_match( '/^#[0-9a-f]{3,8}$/i', trim( $value ) ) ? trim( $value ) : '';
+
+			case 'toggle':
+				return ( '1' === $value || 'true' === $value || 'on' === $value ) ? '1' : '';
+
+			case 'gallery':
+			case 'list':
+				$parts = array_filter( array_map( 'trim', preg_split( '/[\r\n,]+/', $value ) ) );
+
+				return array_values( array_map( 'sanitize_text_field', $parts ) );
+
+			case 'repeater':
+				// هر خط یک آیتم.
+				$lines = array_filter( array_map( 'trim', preg_split( '/\r\n|\r|\n/', $value ) ) );
+
+				return array_values( array_map( 'sanitize_text_field', $lines ) );
+
+			case 'textarea':
+				return wp_kses_post( $value );
+
+			default:
+				return wp_kses_post( $value );
+		}
 	}
 
 	/**
@@ -671,7 +1360,7 @@ class SB_Fields {
 				$parts[] = is_scalar( $item ) ? (string) $item : self::flatten( $item );
 			}
 
-			return implode( ', ', array_filter( $parts ) );
+			return implode( "\n", array_filter( $parts ) );
 		}
 
 		if ( is_object( $value ) ) {

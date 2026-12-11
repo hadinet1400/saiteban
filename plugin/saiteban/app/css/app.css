@@ -2646,3 +2646,214 @@ iframe {
 .section-tile:active {
 	transform: scale(.97);
 }
+
+/* ---------- فیلدهای تازه ویرایشگر ---------- */
+.field-search {
+	margin-bottom: 10px;
+}
+
+.field-help {
+	margin-top: 4px;
+	line-height: 1.6;
+}
+
+.field-group-title {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.color-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.color-input {
+	width: 46px;
+	height: 40px;
+	padding: 0;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--surface);
+	flex: 0 0 auto;
+}
+
+.media-field {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.media-field-preview {
+	width: 72px;
+	height: 72px;
+	border-radius: 12px;
+	border: 1px solid var(--line);
+	background: var(--surface-2);
+	display: grid;
+	place-items: center;
+	overflow: hidden;
+	color: var(--muted);
+	flex: 0 0 auto;
+}
+
+.media-field-preview img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.media-field-actions {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+	min-width: 0;
+}
+
+.new-term {
+	display: flex;
+	gap: 6px;
+	margin-top: 8px;
+}
+
+.new-term .input {
+	flex: 1;
+	min-width: 0;
+}
+
+.new-term .btn {
+	flex: 0 0 auto;
+}
+
+/* ---------- جست‌وجوی سراسری ---------- */
+.dash-search {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	width: 100%;
+	padding: 12px 14px;
+	margin-bottom: 10px;
+	border-radius: 14px;
+	border: 1px solid var(--line);
+	background: var(--surface);
+	color: var(--muted);
+	font: inherit;
+	font-size: 13px;
+	cursor: pointer;
+	text-align: start;
+	min-width: 0;
+	box-shadow: 0 2px 8px rgba(15, 23, 42, .04);
+}
+
+.dash-search span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	min-width: 0;
+}
+
+.dash-search svg {
+	color: var(--brand);
+	flex: 0 0 auto;
+}
+
+.search-hero {
+	margin-bottom: 12px;
+}
+
+.search-hero .input {
+	padding: 13px 14px;
+	font-size: 14px;
+	border-radius: 14px;
+}
+
+/* ---------- درخت منو ---------- */
+.menu-tree {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.menu-node {
+	padding: 8px 10px;
+	border-radius: 10px;
+	background: var(--surface-2);
+	border: 1px solid var(--line);
+	min-width: 0;
+}
+
+.menu-node .row-between {
+	gap: 10px;
+}
+
+.menu-node .small {
+	overflow-wrap: anywhere;
+	min-width: 0;
+}
+
+/* ---------- نشان‌های هدر خانه ---------- */
+.dash-badges {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 9px;
+	position: relative;
+	z-index: 1;
+}
+
+.dash-badge {
+	font-size: 10.5px;
+	font-weight: 600;
+	padding: 4px 9px;
+	border-radius: 999px;
+	background: rgba(255, 255, 255, .16);
+	border: 1px solid rgba(255, 255, 255, .22);
+	color: #fff;
+	white-space: nowrap;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* حرکت نرم و محترم به تنظیم کاهش انیمیشن گوشی */
+@media (prefers-reduced-motion: no-preference) {
+	.dash-hero {
+		animation: sb-rise .35s ease-out both;
+	}
+
+	.stat-card,
+	.section-tile,
+	.quick-action {
+		transition: transform .14s ease, border-color .14s ease, box-shadow .14s ease;
+	}
+
+	.section-tile:active,
+	.quick-action:active {
+		transform: scale(.97);
+	}
+}
+
+@keyframes sb-rise {
+	from {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+/* ---------- شبکه آمار: تطبیق با عرض صفحه ---------- */
+.stat-grid {
+	grid-template-columns: repeat(auto-fill, minmax(98px, 1fr));
+}
+
+@media (min-width: 520px) {
+	.stat-grid {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+}

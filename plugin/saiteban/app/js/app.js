@@ -10,7 +10,8 @@
 		lastNotificationId: null,
 		pollTimer: null,
 		hideAt: 0,
-		installPrompt: null
+		installPrompt: null,
+		lastDash: null
 	};
 
 	var TABS = [
@@ -398,6 +399,7 @@
 
 	App.refresh = async function (silent) {
 		App.session = null;
+		App.lastDash = null;
 
 		if (!silent) {
 			try {
@@ -1356,7 +1358,18 @@
 	};
 
 	App.register('dashboard', async function () {
-		var data = await API.get('/dashboard');
+		// کش کوتاه‌مدت: برگشت به خانه فوراً باز می‌شود و درخواست تکراری
+		// نمی‌فرستد. دکمه بروزرسانی و ورود دوباره به اپ آن را تازه می‌کند.
+		var cached = App.lastDash;
+		var data;
+
+		if (cached && Date.now() - cached.at < 45000) {
+			data = cached.data;
+		} else {
+			data = await API.get('/dashboard');
+			App.lastDash = { at: Date.now(), data: data };
+		}
+
 		App.dashboard = data;
 		App.session = data.session;
 
@@ -1382,9 +1395,20 @@
 			'<div class="dash-site">' + UI.esc(site.name || '') + '</div>' +
 			'<div class="dash-sub">' + Icons.svg('globe', 13) + ' <span dir="ltr">' + UI.esc((site.url || '').replace(/^https?:\/\//, '').replace(/\/$/, '')) + '</span>' +
 			'<span class="dot-sep"></span>' + Icons.svg('pulse', 13) + ' وردپرس ' + UI.esc(site.wp_version || '') + '</div>' +
+			((Number(counts.comments_pending) || Number(counts.orders_pending) || Number(counts.updates))
+				? '<div class="dash-badges">' +
+					(Number(counts.comments_pending) ? '<span class="dash-badge">' + UI.num(counts.comments_pending) + ' دیدگاه در انتظار</span>' : '') +
+					(Number(counts.orders_pending) ? '<span class="dash-badge">' + UI.num(counts.orders_pending) + ' سفارش در انتظار</span>' : '') +
+					(Number(counts.updates) ? '<span class="dash-badge">' + UI.num(counts.updates) + ' بروزرسانی</span>' : '') +
+					'</div>'
+				: '') +
 			'</div>' +
 			'<button class="dash-new" data-nav="content/new" aria-label="نوشته جدید">' + Icons.svg('plus', 22) + '</button>' +
 			'</section>' +
+
+			// جست‌وجوی سراسری در نوشته، رسانه، کاربر و محصول.
+			'<button class="dash-search" data-nav="search">' +
+			Icons.svg('search', 17) + '<span>جست‌وجو در نوشته‌ها، رسانه، کاربران…</span></button>' +
 
 			// ورود یک‌کلیکی به پیشخوان وردپرس؛ بدون نام کاربری و رمز وردپرس.
 			'<div class="quick-actions">' +
@@ -1438,10 +1462,13 @@
 			{ path: 'content', icon: 'pen', label: 'نوشته‌ها' },
 			{ path: 'content', icon: 'file', label: 'برگه‌ها', type: 'page' },
 			{ path: 'media', icon: 'image', label: 'رسانه' },
+			{ path: 'terms', icon: 'tag', label: 'طبقه‌بندی‌ها' },
 			{ path: 'comments', icon: 'comment', label: 'دیدگاه‌ها' },
 			{ path: 'users', icon: 'users', label: 'کاربران' },
 			{ path: 'plugins', icon: 'puzzle', label: 'افزونه‌ها' },
 			{ path: 'site', icon: 'globe', label: 'سایت و قالب' },
+			{ path: 'menus', icon: 'list', label: 'منوها' },
+			{ path: 'widgets', icon: 'grid', label: 'ویجت‌ها' },
 			{ path: 'site-settings', icon: 'gear', label: 'تنظیمات سایت' },
 			{ path: 'health', icon: 'pulse', label: 'سلامت و امنیت' }
 		];

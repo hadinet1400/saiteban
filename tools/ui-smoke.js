@@ -103,7 +103,29 @@ const routes = {
 		]
 	},
 	'/posts': { items: [], total: 0, pages: 1, page: 1 },
-	'/fields': { items: [] }
+	'/fields': { items: [] },
+	'/site/settings': {
+		title: 'سایت نمونه', tagline: 'تست', admin_email: 'a@b.c', url: BASE,
+		timezone: 'Asia/Tehran', date_format: 'Y/m/d', language: 'fa_IR',
+		permalink_structure: '/%postname%/', posts_per_page: 10,
+		comments_open: true, users_can_register: false, default_role: 'subscriber',
+		role_slugs: ['administrator', 'editor', 'subscriber'],
+		roles: ['مدیر', 'ویرایشگر', 'مشترک'],
+		can_edit: true, blog_public: 1, comment_order: 'asc'
+	},
+	'/menus': {
+		can_edit: true,
+		items: [{
+			id: 3, name: 'منوی اصلی', slug: 'main', count: 2,
+			items: [{ id: 10, title: 'خانه', url: BASE + '/', children: [] }]
+		}],
+		locations: [{ slug: 'primary', label: 'منوی اصلی قالب', menu_id: 3 }]
+	},
+	'/widgets': {
+		can_edit: true,
+		sidebars: [{ id: 'sidebar-1', name: 'ستون کنار', description: '', items: [{ id: 'search-2', name: 'جست‌وجو', type: 'search', empty: false }] }],
+		inactive: []
+	}
 };
 
 function payloadFor(url) {
@@ -264,6 +286,22 @@ function check(label, condition) {
 	check('تاکسونومی ژانر با گزینه‌هایش آمد', app.querySelector('[data-tax-term="genre"][data-term-id="7"]') !== null);
 	check('تاکسونومی دسته هم آمد', app.querySelector('[data-tax-term="category"]') !== null);
 
+	console.log('منوها و ویجت‌ها:');
+	await go('#/menus');
+	check('منو و آیتمش آمد', !!app.querySelector('[data-menu="3"]') && app.textContent.indexOf('خانه') > -1);
+
+	await go('#/widgets');
+	check('ناحیه ویجت آمد', app.textContent.indexOf('ستون کنار') > -1);
+
+	console.log('تنظیمات سایت:');
+	await go('#/site-settings');
+	check('ساختار پیوند یکتا هست', !!app.querySelector('#s-permalink'));
+	check('تنظیم اندازه تصویر هست', !!app.querySelector('#s-thumb-w'));
+
+	console.log('جست‌وجوی سراسری:');
+	await go('#/search');
+	check('کادر جست‌وجو باز شد', !!app.querySelector('#global-search'));
+
 	if (pageErrors.length) {
 		console.log('\nخطاهای صفحه:');
 		pageErrors.forEach((line) => console.log('  - ' + line));
@@ -276,4 +314,5 @@ function check(label, condition) {
 	}
 
 	console.log('\nنتیجه: همه بررسی‌ها موفق.');
+	process.exit(0);
 })();

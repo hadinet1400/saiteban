@@ -389,6 +389,129 @@ class SB_Content {
 	}
 
 	/**
+	 * ساخت ترم تازه در یک طبقه‌بندی (مثلاً «ژانر» جدید).
+	 *
+	 * چرا؟
+	 * در ویرایشگر همه طبقه‌بندی‌ها به‌صورت چیپ نمایش داده می‌شوند؛ اگر کاربر
+	 * ژانر تازه‌ای بخواهد، نباید برای ساختنش سراغ پیشخوان برود.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function create_term( $request ) {
+		$type     = self::safe_type( (string) $request->get_param( 'type' ) );
+		$taxonomy = sanitize_key( (string) $request->get_param( 'taxonomy' ) );
+		$allowed  = get_object_taxonomies( $type, 'names' );
+
+		if ( ! in_array( $taxonomy, (array) $allowed, true ) || 'post_format' === $taxonomy ) {
+			return SB_Auth::error( 'sb_bad_taxonomy', 'این طبقه‌بندی برای این نوع محتوا تعریف نشده است.', 400 );
+		}
+
+		$name = sanitize_text_field( (string) $request->get_param( 'name' ) );
+
+		if ( '' === $name ) {
+			return SB_Auth::error( 'sb_no_name', 'نام ترم را بنویسید.', 400 );
+		}
+
+		$taxonomy_object = get_taxonomy( $taxonomy );
+
+		if ( $taxonomy_object && ! current_user_can( $taxonomy_object->cap->manage_terms ) ) {
+			return SB_Auth::error( 'sb_forbidden', 'اجازه ساخت ترم در این طبقه‌بندی را ندارید.', 403 );
+		}
+
+		$args = array();
+
+		$parent = (int) $request->get_param( 'parent' );
+
+		if ( $parent > 0 ) {
+			$args['parent'] = $parent;
+		}
+
+		$result = wp_insert_term( $name, $taxonomy, $args );
+
+		if ( is_wp_error( $result ) ) {
+			// اگر ترم از قبل هست، همان را برگردان تا کاربر گیر نکند.
+			if ( 'term_exists' === $result->get_error_code() ) {
+				$existing = (int) $result->get_error_data();
+
+				if ( $existing > 0 ) {
+					$term = get_term( $existing, $taxonomy );
+
+					if ( $term && ! is_wp_error( $term ) ) {
+						return rest_ensure_response(
+							array(
+								'id'      => (int) $term->term_id,
+								'name'    => $term->name,
+								'slug'    => $term->slug,
+								'existed' => true,
+							)
+						);
+					}
+				}
+			}
+
+			return $result;
+		}
+
+		$term = get_term( (int) $result['term_id'], $taxonomy );
+
+		SB_Activity::log( 'term_created', 'term', (int) $result['term_id'], 'ترم تازه ساخته شد: ' . $name );
+
+		return rest_ensure_response(
+			array(
+				'id'      => (int) $result['term_id'],
+				'name'    => $term && ! is_wp_error( $term ) ? $term->name : $name,
+				'slug'    => $term && ! is_wp_error( $term ) ? $term->slug : '',
+				'existed' => false,
+			)
+		);
+	}
+
+	/**
+	 * حذف یک ترم از طبقه‌بندی.
+	 *
+	 * @param WP_REST_Request $request درخواست.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function delete_term( $request ) {
+		$type     = self::safe_type( (string) $request->get_param( 'type' ) );
+		$taxonomy = sanitize_key( (string) $request->get_param( 'taxonomy' ) );
+		$allowed  = get_object_taxonomies( $type, 'names' );
+
+		if ( ! in_array( $taxonomy, (array) $allowed, true ) || 'post_format' === $taxonomy ) {
+			return SB_Auth::error( 'sb_bad_taxonomy', 'این طبقه‌بندی برای این نوع محتوا تعریف نشده است.', 400 );
+		}
+
+		$term_id = (int) $request->get_param( 'term' );
+
+		if ( $term_id <= 0 ) {
+			return SB_Auth::error( 'sb_bad_term', 'شناسه ترم معتبر نیست.', 400 );
+		}
+
+		$taxonomy_object = get_taxonomy( $taxonomy );
+
+		if ( $taxonomy_object && ! current_user_can( $taxonomy_object->cap->delete_terms ) ) {
+			return SB_Auth::error( 'sb_forbidden', 'اجازه حذف ترم را ندارید.', 403 );
+		}
+
+		$term = get_term( $term_id, $taxonomy );
+
+		if ( ! $term || is_wp_error( $term ) ) {
+			return SB_Auth::error( 'sb_not_found', 'ترم پیدا نشد.', 404 );
+		}
+
+		$result = wp_delete_term( $term_id, $taxonomy );
+
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+
+		SB_Activity::log( 'term_deleted', 'term', $term_id, 'ترم حذف شد: ' . $term->name );
+
+		return rest_ensure_response( array( 'ok' => true, 'id' => $term_id ) );
+	}
+
+	/**
 	 * ساخت آرایه ورودی برای wp_insert_post.
 	 *
 	 * @param WP_REST_Request $request درخواست.
