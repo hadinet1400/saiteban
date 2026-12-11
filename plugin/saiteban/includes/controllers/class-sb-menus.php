@@ -130,6 +130,9 @@ class SB_Menus {
 			$menu_id,
 			0,
 			array(
+				// بدون نوع صریح «custom»، وردپرس آیتم را لینک دلخواه نمی‌شناسد
+				// و نشانی‌اش روی سایت درست ساخته نمی‌شود.
+				'menu-item-type'      => 'custom',
 				'menu-item-title'     => $title,
 				'menu-item-url'       => $url,
 				'menu-item-status'    => 'publish',
@@ -312,11 +315,18 @@ class SB_Menus {
 		$menu_id = (int) get_post_meta( $id, '_menu_item_menu_id', true );
 		$menu_id = $menu_id > 0 ? $menu_id : (int) $post->post_parent;
 
+		$type = (string) get_post_meta( $id, '_menu_item_type', true );
 		$args = array(
 			'menu-item-title'  => sanitize_text_field( (string) $request->get_param( 'title' ) ),
-			'menu-item-url'    => esc_url_raw( (string) $request->get_param( 'url' ) ),
 			'menu-item-status' => 'publish',
 		);
+
+		// نشانی فقط برای آیتم‌های لینک دلخواه قابل تغییر است؛ آیتم برگه یا
+		// دسته نشانی خودش را از خود وردپرس می‌گیرد.
+		if ( '' === $type || 'custom' === $type ) {
+			$args['menu-item-type'] = 'custom';
+			$args['menu-item-url']  = esc_url_raw( (string) $request->get_param( 'url' ) );
+		}
 
 		if ( $request->has_param( 'parent' ) ) {
 			$args['menu-item-parent-id'] = (int) $request->get_param( 'parent' );
