@@ -43,13 +43,14 @@ class SB_Menus {
 		}
 
 		// نواحی منو در قالب.
-		$locations = array();
+		$locations     = array();
+		$locations_map = (array) get_nav_menu_locations();
 
 		foreach ( (array) get_registered_nav_menus() as $slug => $label ) {
 			$locations[] = array(
 				'slug'    => (string) $slug,
 				'label'   => (string) $label,
-				'menu_id' => (int) get_nav_menu_locations()[ $slug ] ?? 0,
+				'menu_id' => isset( $locations_map[ $slug ] ) ? (int) $locations_map[ $slug ] : 0,
 			);
 		}
 
