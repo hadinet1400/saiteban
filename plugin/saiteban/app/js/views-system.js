@@ -59,18 +59,25 @@
 			'</div>' +
 			'</div>' +
 
-			((App.session.user.can || {}).admin ?
-				'<div class="card">' +
-				'<div class="card-title">پیشخوان وردپرس</div>' +
-				'<p class="tiny muted" style="margin-bottom:10px">بدون زدن نام کاربری و رمز وردپرس، با همین برنامه وارد پیشخوان می‌شوید. لینک ورود یک‌بارمصرف است و بعد از ۲ دقیقه یا اولین ورود باطل می‌شود.</p>' +
-				'<button class="btn btn-block" id="wp-admin">' + Icons.svg('globe', 18) + ' باز کردن پیشخوان وردپرس</button>' +
-				'</div>' : '') +
-
-			'<div class="card">' +
-			'<div class="card-title">امنیت اپ</div>' +
-			'<button class="btn btn-block" id="lock-settings">' +
-			(Store.hasLock() ? '🔒 تغییر قفل اپ' : '🔓 گذاشتن قفل برای اپ') +
+			// پیشخوان وردپرس در صفحه خانه است؛ این‌جا تکرار نمی‌شود.
+			'<div class="card security-card">' +
+			'<div class="card-title">' + Icons.svg('shield', 18) + ' امنیت اپ</div>' +
+			'<div class="security-row">' +
+			'<span class="security-ico">' + Icons.svg('lock', 18) + '</span>' +
+			'<div style="flex:1;min-width:0">' +
+			'<div class="small" style="font-weight:600">قفل برنامه</div>' +
+			'<div class="tiny muted">' + (Store.hasLock() ? 'روشن — با رمز یا اثر انگشت' : 'خاموش — هر کسی که گوشی را باز کند وارد می‌شود') + '</div>' +
+			'</div>' +
+			'<span class="pill ' + (Store.hasLock() ? 'ok' : 'warn') + '">' + (Store.hasLock() ? 'فعال' : 'غیرفعال') + '</span>' +
+			'</div>' +
+			'<div class="security-actions">' +
+			'<button class="btn btn-sm btn-primary" id="lock-settings">' +
+			Icons.svg('keypad', 15) + ' ' + (Store.hasLock() ? 'تغییر رمز' : 'گذاشتن رمز') +
 			'</button>' +
+			'<button class="btn btn-sm" id="lock-biometric">' + Icons.svg('fingerprint', 15) + ' اثر انگشت</button>' +
+			'<button class="btn btn-sm btn-ghost" id="lock-now">' + Icons.svg('lock', 15) + ' قفل فوری</button>' +
+			'</div>' +
+			'<div class="tiny muted" style="margin-top:8px">جلسه این گوشی با کلید اختصاصی و امضای هر درخواست محافظت می‌شود؛ رمز وردپرس جایی ذخیره نمی‌شود.</div>' +
 			'</div>' +
 
 			'<div class="list">' + links.map(function (item) {
@@ -155,11 +162,25 @@
 					});
 				}
 
-				var adminBtn = root.querySelector('#wp-admin');
 
-				if (adminBtn) {
-					adminBtn.addEventListener('click', function () {
-						App.openWpAdmin(adminBtn);
+				var lockNow = root.querySelector('#lock-now');
+
+				if (lockNow) {
+					lockNow.addEventListener('click', function () {
+						App.lockNow();
+					});
+				}
+
+				var bioBtn = root.querySelector('#lock-biometric');
+
+				if (bioBtn) {
+					bioBtn.addEventListener('click', function () {
+						if (!Store.hasLock()) {
+							UI.toast('اول یک رمز برای برنامه بگذارید', 'err');
+							return;
+						}
+
+						UI.toast('برای فعال‌کردن اثر انگشت، در صفحه قفل دکمه اثر انگشت را بزنید.', 'ok');
 					});
 				}
 

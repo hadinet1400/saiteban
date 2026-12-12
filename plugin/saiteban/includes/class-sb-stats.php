@@ -109,22 +109,71 @@ class SB_Stats {
 			return;
 		}
 
-		self::record_visit();
+		// پیش‌بارگذاری مرورگر و لینک‌های پیش‌نمایش بازدید نیستند.
+		if ( self::is_prefetch() ) {
+			return;
+		}
+
+		self::record_visit( 'php' );
+	}
+
+	/**
+	 * آیا این درخواست پیش‌بارگذاری یا پیش‌نمایش است.
+	 *
+	 * مرورگرها گاهی صفحه را پیش از کلیک کاربر یا برای پیش‌نمایش لینک
+	 * می‌گیرند؛ شمردنشان عدد بازدید را الکی بالا می‌برد.
+	 *
+	 * @return bool
+	 */
+	private static function is_prefetch() {
+		$purpose = '';
+
+		if ( ! empty( $_SERVER['HTTP_SEC_PURPOSE'] ) ) {
+			$purpose = strtolower( sanitize_text_field( wp_unslash( $_SERVER['HTTP_SEC_PURPOSE'] ) ) );
+		} elseif ( ! empty( $_SERVER['HTTP_X_PURPOSE'] ) ) {
+			$purpose = strtolower( sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_PURPOSE'] ) ) );
+		} elseif ( ! empty( $_SERVER['HTTP_PURPOSE'] ) ) {
+			$purpose = strtolower( sanitize_text_field( wp_unslash( $_SERVER['HTTP_PURPOSE'] ) ) );
+		}
+
+		if ( '' === $purpose ) {
+			return false;
+		}
+
+		return false !== strpos( $purpose, 'prefetch' ) || false !== strpos( $purpose, 'prerender' ) || false !== strpos( $purpose, 'preview' );
 	}
 
 	/**
 	 * ثبت یک بازدید در جدول خودمان.
 	 */
-	private static function record_visit() {
+	private static function record_visit( $source = 'php' ) {
 		global $wpdb;
 
 		self::ensure_table();
 
-		$day = current_time( 'Y-m-d' );
-		$key = 'sb_visitor_' . md5( self::visitor_hash() );
-		$new = ! get_transient( $key );
+		$visitor = md5( self::visitor_hash() );
 
-		set_transient( $key, 1, DAY_IN_SECONDS );
+		// همان بازدید یک بار شمرده می‌شود.
+		//
+		// چرا؟
+		// صفحه‌های عادی هم از PHP شمرده می‌شدند و هم اسکریپت فوتر یک
+		// بازدید دیگر اضافه می‌کرد؛ نتیجه دو برابر شدن عدد بود. حالا اگر
+		// PHP همین بازدیدکننده را در دو دقیقه اخیر شمرده باشد، اسکریپت
+		// نادیده گرفته می‌شود. روی سایت‌های کش‌شده که PHP اجرا نمی‌شود،
+		// اسکریپت تنها شمارنده است و درست کار می‌کند.
+		$recent = 'sb_counted_' . $visitor;
+
+		if ( 'beacon' === $source && get_transient( $recent ) ) {
+			return;
+		}
+
+		set_transient( $recent, 1, 120 );
+
+		$day     = current_time( 'Y-m-d' );
+		$day_key = 'sb_visitor_' . $visitor;
+		$new     = ! get_transient( $day_key );
+
+		set_transient( $day_key, 1, DAY_IN_SECONDS );
 
 		$table = SB_Install::table( 'visits' );
 
@@ -169,7 +218,11 @@ class SB_Stats {
 			}
 		}
 
-		self::record_visit();
+		if ( is_user_logged_in() || self::is_prefetch() ) {
+			wp_die( '0', '', array( 'response' => 204 ) );
+		}
+
+		self::record_visit( 'beacon' );
 		wp_die( '1', '', array( 'response' => 200 ) );
 	}
 
@@ -449,7 +502,7 @@ class SB_Stats {
 				'video' => 'سایت فیلم و سریال',
 				'news'  => 'سایت خبری',
 				'shop'  => 'فروشگاه',
-				'blog'  => 'سایت نوشتاری',
+				'blog'  => 'سایت وردپرسی',
 			)[ $kind ],
 			'post_types'    => $types,
 			'categories'    => self::top_categories(),
@@ -457,11 +510,89 @@ class SB_Stats {
 			// فیلدهای فرم بر اساس نوع سایت.
 			'fields'        => self::fields_for( $kind ),
 			'plugins'       => self::relevant_plugins(),
+			// افزونه‌هایی که همین حالا روی سایت شناسایی شده‌اند؛ اپ با
+			// همین‌ها می‌داند چه امکاناتی را کامل نشان دهد.
+			'integrations'  => self::integrations(),
 		);
 
 		set_transient( 'sb_site_profile', $profile, HOUR_IN_SECONDS );
 
 		return $profile;
+	}
+
+	/**
+	 * افزونه‌هایی که اپ با آن‌ها کار می‌کند و روی این سایت پیدا شده‌اند.
+	 *
+	 * چرا؟
+	 * کاربر باید بداند اپ فقط برای یک نوع سایت نیست؛ اگر افزونه‌اش
+	 * شناسایی شده، فیلدها و بخش‌هایش هم داخل اپ می‌آید.
+	 *
+	 * @return array
+	 */
+	private static function integrations() {
+		$checks = array(
+			'woocommerce'  => array( 'WooCommerce', 'class_exists', 'WooCommerce' ),
+			'acf'          => array( 'فیلدهای ACF', 'function_exists', 'acf_get_field_groups' ),
+			'jetengine'    => array( 'JetEngine', 'function_exists', 'jet_engine' ),
+			'pods'         => array( 'Pods', 'function_exists', 'pods_api' ),
+			'metabox'      => array( 'Meta Box', 'function_exists', 'rwmb_get_registry' ),
+			'cmb2'         => array( 'CMB2', 'class_exists', 'CMB2' ),
+			'elementor'    => array( 'المنتور', 'defined', 'ELEMENTOR_VERSION' ),
+			'gutenberg'    => array( 'ویرایشگر بلوک', 'function_exists', 'register_block_type' ),
+			'yoast'        => array( 'سئو Yoast', 'defined', 'WPSEO_VERSION' ),
+			'rankmath'     => array( 'سئو Rank Math', 'class_exists', 'RankMath' ),
+			'aioseo'       => array( 'سئو AIOSEO', 'defined', 'AIOSEO_VERSION' ),
+			'wpml'         => array( 'چندزبانه WPML', 'defined', 'ICL_SITEPRESS_VERSION' ),
+			'polylang'     => array( 'چندزبانه Polylang', 'function_exists', 'pll_languages_list' ),
+			'cf7'          => array( 'فرم تماس ۷', 'defined', 'WPCF7_VERSION' ),
+			'learndash'    => array( 'LearnDash', 'class_exists', 'SFWD_LMS' ),
+			'lifterlms'    => array( 'LifterLMS', 'class_exists', 'LifterLMS' ),
+			'tutor'        => array( 'Tutor LMS', 'function_exists', 'tutor' ),
+			'edd'          => array( 'Easy Digital Downloads', 'class_exists', 'Easy_Digital_Downloads' ),
+			'wpml_media'   => array( 'رسانه چندزبانه', 'defined', 'WPML_MEDIA_VERSION' ),
+		);
+
+		$analytics = array(
+			'wp-statistics' => 'WP Statistics',
+			'koko'          => 'Koko Analytics',
+			'slimstat'      => 'Slimstat',
+			'independent'   => 'Independent Analytics',
+			'burst'         => 'Burst',
+			'matomo'        => 'Matomo',
+			'jetpack'       => 'Jetpack Stats',
+		);
+
+		$out = array();
+
+		foreach ( $checks as $slug => $check ) {
+			$exists = false;
+
+			try {
+				if ( 'class_exists' === $check[1] ) {
+					$exists = class_exists( $check[2] );
+				} elseif ( 'function_exists' === $check[1] ) {
+					$exists = function_exists( $check[2] );
+				} elseif ( 'defined' === $check[1] ) {
+					$exists = defined( $check[2] );
+				}
+			} catch ( Throwable $error ) {
+				$exists = false;
+			}
+
+			if ( $exists ) {
+				$out[] = array( 'slug' => $slug, 'label' => $check[0] );
+			}
+		}
+
+		if ( class_exists( 'SB_Analytics' ) ) {
+			foreach ( SB_Analytics::sources() as $source ) {
+				if ( isset( $analytics[ $source['slug'] ] ) ) {
+					$out[] = array( 'slug' => 'analytics-' . $source['slug'], 'label' => $analytics[ $source['slug'] ] . ' (آمار)' );
+				}
+			}
+		}
+
+		return $out;
 	}
 
 	/**

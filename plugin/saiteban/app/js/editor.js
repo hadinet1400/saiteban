@@ -460,9 +460,11 @@
 			'<button type="button" class="tool tool-accent" data-insert="more" title="افزودن بلوک">' + Icons.svg('grid', 18) + '</button>' +
 			'</div>' +
 
-			/* --- بدنه --- */
+			/* --- بدنه: ویرایشگر متن غنی، عکس‌ها همان‌جا دیده می‌شوند --- */
 			'<div class="field">' +
-			'<textarea class="textarea editor-body" id="post-content" placeholder="متن را اینجا بنویسید…\n\nبرای پاراگراف جدید یک خط خالی بگذارید.">' + esc(htmlToText(post.content || '')) + '</textarea>' +
+			'<div class="editor-body rich" id="post-content" contenteditable="true" role="textbox" aria-multiline="true" ' +
+			'data-placeholder="متن را اینجا بنویسید…">' + (post.content || '') + '</div>' +
+			'<textarea class="textarea editor-body hidden" id="post-source" spellcheck="false" placeholder="کد HTML"></textarea>' +
 			'<div class="editor-hint">' +
 			'<button type="button" class="link-btn" id="toggle-preview">پیش‌نمایش</button>' +
 			'<span class="dot-sep"></span>' +
@@ -656,6 +658,7 @@
 			mount: function (root) {
 				var titleInput = root.querySelector('#post-title');
 				var bodyInput = root.querySelector('#post-content');
+				var bodySource = root.querySelector('#post-source');
 				var stats = root.querySelector('#editor-stats');
 				var draftState = root.querySelector('#draft-state');
 				var preview = root.querySelector('#editor-preview');
@@ -667,25 +670,59 @@
 				// نمایش متن خوانا یا کد HTML خام.
 				var htmlMode = false;
 
+				/**
+				 * HTML فعلی متن نوشته.
+				 *
+				 * @returns {string}
+				 */
+				function bodyHtml() {
+					return htmlMode ? (bodySource ? bodySource.value : '') : bodyInput.innerHTML;
+				}
+
+				/**
+				 * متن ساده متن نوشته (برای شمارش کلمه).
+				 *
+				 * @returns {string}
+				 */
+				function bodyText() {
+					return String(bodyInput.textContent || '').replace(/\s+/g, ' ').trim();
+				}
+
 				if (htmlBtn) {
 					htmlBtn.addEventListener('click', function () {
 						htmlMode = !htmlMode;
 
 						if (htmlMode) {
-							bodyInput.value = post.content || textToHtml(bodyInput.value);
+							if (bodySource) {
+								bodySource.value = bodyInput.innerHTML.trim();
+								bodySource.classList.remove('hidden');
+							}
+
+							bodyInput.classList.add('hidden');
 							htmlBtn.textContent = 'حالت متن';
 
 							if (modeLabel) {
 								modeLabel.textContent = 'حالت HTML';
 							}
+
+							if (bodySource) {
+								bodySource.focus();
+							}
 						} else {
-							bodyInput.value = htmlToText(bodyInput.value);
+							if (bodySource) {
+								bodyInput.innerHTML = bodySource.value;
+								bodySource.classList.add('hidden');
+							}
+
+							bodyInput.classList.remove('hidden');
 							htmlBtn.textContent = 'کد HTML';
 
 							if (modeLabel) {
 								modeLabel.textContent = 'حالت متن';
 							}
 						}
+
+						updateStats();
 					});
 				}
 
@@ -715,11 +752,13 @@
 
 				/* --- آمار --- */
 				function updateStats() {
-					var words = wordCount(bodyInput.value);
-					stats.textContent = UI.num(words) + ' کلمه • ' + UI.num(readingMinutes(bodyInput.value)) + ' دقیقه خواندن';
+					var text = htmlMode && bodySource ? bodySource.value : bodyText();
+					var words = wordCount(text);
+
+					stats.textContent = UI.num(words) + ' کلمه • ' + UI.num(readingMinutes(text)) + ' دقیقه خواندن';
 
 					if (previewing) {
-						preview.innerHTML = renderPreview(bodyInput.value);
+						preview.innerHTML = renderPreview(bodyHtml());
 					}
 				}
 
@@ -728,11 +767,27 @@
 					scheduleDraft();
 				});
 
+				if (bodySource) {
+					bodySource.addEventListener('input', function () {
+						updateStats();
+						scheduleDraft();
+					});
+				}
+
+				// جای‌نگهدار کادر خالی (contenteditable خودش placeholder ندارد).
+				function syncPlaceholder() {
+					var empty = bodyInput.textContent.trim() === '' && !bodyInput.querySelector('img,iframe,table,figure');
+					bodyInput.classList.toggle('is-empty', empty);
+				}
+
+				bodyInput.addEventListener('input', syncPlaceholder);
+				syncPlaceholder();
+
 				titleInput.addEventListener('input', scheduleDraft);
 
 				/* --- پیش‌نویس خودکار --- */
 				function scheduleDraft() {
-					if (isNew && !titleInput.value.trim() && !bodyInput.value.trim()) {
+					if (isNew && !titleInput.value.trim() && !bodyText()) {
 						return;
 					}
 
@@ -783,11 +838,59 @@
 				 * @param {string} html تکه کد.
 				 */
 				function insertAtCursor(html) {
-					var start = bodyInput.selectionStart;
-					var end = bodyInput.selectionEnd;
+					// در حالت HTML همان کادر متنی ساده است.
+					if (htmlMode && bodySource) {
+						var start = bodySource.selectionStart;
+						var end = bodySource.selectionEnd;
 
-					bodyInput.setRangeText(html, start, end, 'end');
+						bodySource.setRangeText(html, start, end, 'end');
+						bodySource.focus();
+						updateStats();
+						scheduleDraft();
+						return;
+					}
+
 					bodyInput.focus();
+
+					var selection = window.getSelection();
+					var range = null;
+
+					if (selection && selection.rangeCount && bodyInput.contains(selection.anchorNode)) {
+						range = selection.getRangeAt(0);
+					}
+
+					if (!range) {
+						// نشانگر جای دیگری بود: در انتهای متن درج می‌شود.
+						bodyInput.insertAdjacentHTML('beforeend', html);
+					} else {
+						range.deleteContents();
+
+						var holder = document.createElement('div');
+						holder.innerHTML = html;
+
+						var fragment = document.createDocumentFragment();
+						var last = null;
+
+						while (holder.firstChild) {
+							last = fragment.appendChild(holder.firstChild);
+						}
+
+						range.insertNode(fragment);
+
+						if (last) {
+							range.setStartAfter(last);
+							range.collapse(true);
+							selection.removeAllRanges();
+							selection.addRange(range);
+						}
+					}
+
+					// پاراگراف تازه بعد از بلوک، تا کاربر بتواند ادامه بدهد.
+					if (/<(figure|table|div|iframe|ul|ol|blockquote|h[1-6])\b/i.test(html)) {
+						bodyInput.insertAdjacentHTML('beforeend', '<p><br /></p>');
+					}
+
+					syncPlaceholder();
 					updateStats();
 					scheduleDraft();
 				}
@@ -802,9 +905,13 @@
 				function figureHtml(media, caption) {
 					var src = media.url || media.sizes && media.sizes.large || media.thumb;
 					var alt = media.alt || media.title || '';
+					var size = media.width ? ' width="' + Number(media.width) + '"' : '';
 
+					// کلاس wp-image شناسه رسانه را نگه می‌دارد تا بعداً از داخل
+					// خود متن هم بتوان عکس را برید و ویرایش کرد.
 					return '<figure class="sb-figure">' +
-						'<img src="' + esc(src) + '" alt="' + esc(alt) + '" loading="lazy" />' +
+						'<img class="wp-image-' + Number(media.id || 0) + '" data-id="' + Number(media.id || 0) + '" src="' +
+						esc(src) + '" alt="' + esc(alt) + '"' + size + ' loading="lazy" />' +
 						(caption ? '<figcaption>' + esc(caption) + '</figcaption>' : '') +
 						'</figure>';
 				}
@@ -823,14 +930,16 @@
 
 					if (layout === 'gallery') {
 						return '<div class="sb-gallery">' + items.map(function (item) {
-							return '<img src="' + esc(item.url || item.thumb) + '" alt="' + esc(item.alt || item.title || '') + '" loading="lazy" />';
+							return '<img class="wp-image-' + Number(item.id || 0) + '" data-id="' + Number(item.id || 0) + '" src="' +
+							esc(item.url || item.thumb) + '" alt="' + esc(item.alt || item.title || '') + '" loading="lazy" />';
 						}).join('') + '</div>';
 					}
 
 					var columns = layout === 'grid2' ? 2 : (layout === 'grid4' ? 4 : 3);
 
 					return '<div class="sb-grid sb-grid-' + columns + '">' + items.map(function (item) {
-						return '<figure><img src="' + esc(item.url || item.thumb) + '" alt="' + esc(item.alt || item.title || '') + '" loading="lazy" /></figure>';
+						return '<figure><img class="wp-image-' + Number(item.id || 0) + '" data-id="' + Number(item.id || 0) +
+							'" src="' + esc(item.url || item.thumb) + '" alt="' + esc(item.alt || item.title || '') + '" loading="lazy" /></figure>';
 					}).join('') + '</div>';
 				}
 
@@ -1057,11 +1166,6 @@
 				}
 
 				function insert(kind) {
-					var start = bodyInput.selectionStart;
-					var end = bodyInput.selectionEnd;
-					var value = bodyInput.value;
-					var selected = value.slice(start, end);
-
 					if (kind === 'image') {
 						insertImages('single');
 						return;
@@ -1072,14 +1176,41 @@
 						return;
 					}
 
+					if (kind === 'link') {
+						var url = window.prompt('نشانی لینک:', 'https://');
+
+						if (!url) {
+							return;
+						}
+
+						if (htmlMode && bodySource) {
+							var linkSelection = bodySource.value.slice(bodySource.selectionStart, bodySource.selectionEnd) || url;
+							insertAtCursor('<a href="' + esc(url) + '">' + esc(linkSelection) + '</a>');
+							return;
+						}
+
+						bodyInput.focus();
+						var current = window.getSelection();
+						var text = current ? String(current).trim() : '';
+
+						if (text) {
+							document.execCommand('createLink', false, url);
+						} else {
+							insertAtCursor('<a href="' + esc(url) + '">' + esc(url) + '</a>');
+						}
+
+						updateStats();
+						scheduleDraft();
+						return;
+					}
+
 					var wrap = {
 						bold: ['<strong>', '</strong>'],
 						italic: ['<em>', '</em>'],
-						h2: ['\n<h2>', '</h2>\n'],
-						h3: ['\n<h3>', '</h3>\n'],
-						quote: ['\n<blockquote>', '</blockquote>\n'],
-						list: ['\n<ul>\n<li>', '</li>\n</ul>\n'],
-						link: ['<a href="https://">', '</a>']
+						h2: ['<h2>', '</h2>'],
+						h3: ['<h3>', '</h3>'],
+						quote: ['<blockquote>', '</blockquote>'],
+						list: ['<ul><li>', '</li></ul>']
 					};
 
 					var pair = wrap[kind];
@@ -1088,10 +1219,36 @@
 						return;
 					}
 
-					bodyInput.setRangeText(pair[0] + selected + pair[1], start, end, 'end');
+					if (htmlMode && bodySource) {
+						var start = bodySource.selectionStart;
+						var end = bodySource.selectionEnd;
+						var selected = bodySource.value.slice(start, end);
+
+						bodySource.setRangeText(pair[0] + selected + pair[1], start, end, 'end');
+						bodySource.focus();
+						updateStats();
+						scheduleDraft();
+						return;
+					}
+
 					bodyInput.focus();
-					updateStats();
-					scheduleDraft();
+
+					// درشت/کج با دستور خود مرورگر؛ بقیه به‌صورت بلوک درج می‌شوند.
+					if (kind === 'bold' || kind === 'italic') {
+						try {
+							document.execCommand(kind === 'bold' ? 'bold' : 'italic', false, null);
+						} catch (error) {
+							var chosen = String(window.getSelection() || '');
+							insertAtCursor(pair[0] + esc(chosen) + pair[1]);
+						}
+
+						updateStats();
+						scheduleDraft();
+						return;
+					}
+
+					var selectionText = String(window.getSelection() || '').trim();
+					insertAtCursor(pair[0] + esc(selectionText || (kind === 'list' ? 'مورد اول' : '')) + pair[1]);
 				}
 
 				/* --- پیش‌نمایش --- */
@@ -1104,7 +1261,7 @@
 					modeLabel.textContent = previewing ? 'حالت نمایش' : 'حالت متن';
 
 					if (previewing) {
-						preview.innerHTML = renderPreview(bodyInput.value);
+						preview.innerHTML = renderPreview(bodyHtml());
 					}
 				});
 
@@ -1743,6 +1900,204 @@
 					});
 				}
 
+				/* --- ویرایش عکس داخل متن --- */
+				bodyInput.addEventListener('click', function (event) {
+					var image = event.target.closest('img');
+
+					if (!image || htmlMode) {
+						return;
+					}
+
+					event.preventDefault();
+					openImageMenu(image);
+				});
+
+				/**
+				 * شناسه رسانه یک عکس داخل متن.
+				 *
+				 * وردپرس کلاس wp-image-۱۲۳ را روی تگ می‌گذارد؛ اگر نبود از
+				 * data-id یا آدرس تصویر استفاده می‌شود.
+				 *
+				 * @param {HTMLImageElement} image عکس.
+				 * @returns {number}
+				 */
+				function imageMediaId(image) {
+					var match = String(image.className || '').match(/wp-image-(\d+)/);
+
+					if (match) {
+						return Number(match[1]);
+					}
+
+					if (image.dataset && image.dataset.id) {
+						return Number(image.dataset.id);
+					}
+
+					return 0;
+				}
+
+				/**
+				 * منوی کارهای یک عکس داخل متن.
+				 *
+				 * @param {HTMLImageElement} image عکس.
+				 */
+				function openImageMenu(image) {
+					var mediaId = imageMediaId(image);
+					var media = {
+						id: mediaId,
+						url: image.currentSrc || image.src,
+						thumb: image.src,
+						width: image.naturalWidth || 0,
+						height: image.naturalHeight || 0
+					};
+
+					UI.sheet({
+						title: 'تصویر داخل نوشته',
+						html:
+							'<img src="' + esc(media.thumb) + '" alt="" style="width:100%;border-radius:12px" />' +
+							'<div class="stack" style="margin-top:12px">' +
+							(mediaId
+								? '<button class="btn btn-block btn-primary" data-img="edit">' + Icons.svg('pen', 16) + ' برش و ویرایش</button>'
+								: '<div class="tiny muted">این تصویر در کتابخانه رسانه پیدا نشد؛ می‌توانید جایگزینش کنید.</div>') +
+							'<button class="btn btn-block" data-img="caption">' + Icons.svg('quotes', 16) + ' توضیح زیر تصویر</button>' +
+							'<button class="btn btn-block" data-img="alt">' + Icons.svg('headline', 16) + ' متن جایگزین (alt)</button>' +
+							'<button class="btn btn-block" data-img="replace">' + Icons.svg('image', 16) + ' جایگزینی تصویر</button>' +
+							'<button class="btn btn-block btn-danger" data-img="delete">' + Icons.svg('trash', 16) + ' حذف از نوشته</button>' +
+							'</div>',
+						onMount: function (sheet, close) {
+							function act(name) {
+								var button = sheet.querySelector('[data-img="' + name + '"]');
+								return button;
+							}
+
+							var editBtn = act('edit');
+
+							if (editBtn) {
+								editBtn.addEventListener('click', function () {
+									close();
+
+									ImageEditor.open(media, function (updated) {
+										if (!updated) {
+											return;
+										}
+
+										image.src = updated.url || updated.thumb;
+
+										if (updated.width) {
+											image.setAttribute('width', String(updated.width));
+										}
+
+										if (updated.height) {
+											image.setAttribute('height', String(updated.height));
+										}
+
+										image.className = 'wp-image-' + updated.id;
+										image.dataset.id = String(updated.id);
+
+										UI.toast('تصویر تازه در متن گذاشته شد', 'ok');
+										updateStats();
+										scheduleDraft();
+									});
+								});
+							}
+
+							act('caption').addEventListener('click', function () {
+								close();
+
+								UI.sheet({
+									title: 'توضیح زیر تصویر',
+									html: '<div class="field"><input class="input" id="cap-text" value="' +
+										esc((image.closest('figure') && image.closest('figure').querySelector('figcaption') || {}).textContent || '') +
+										'" placeholder="اختیاری" /></div>' +
+										'<button class="btn btn-primary btn-block" id="cap-save">ذخیره</button>',
+									onMount: function (inner, closeInner) {
+										inner.querySelector('#cap-save').addEventListener('click', function () {
+											var text = inner.querySelector('#cap-text').value.trim();
+											var figure = image.closest('figure');
+
+											if (!figure) {
+												var wrapper = document.createElement('figure');
+												image.parentNode.insertBefore(wrapper, image);
+												wrapper.appendChild(image);
+												figure = wrapper;
+											}
+
+											var caption = figure.querySelector('figcaption');
+
+											if (!text) {
+												if (caption) {
+													caption.remove();
+												}
+											} else {
+												if (!caption) {
+													caption = document.createElement('figcaption');
+													figure.appendChild(caption);
+												}
+
+												caption.textContent = text;
+											}
+
+											closeInner();
+											scheduleDraft();
+										});
+									}
+								});
+							});
+
+							act('alt').addEventListener('click', function () {
+								close();
+
+								var value = window.prompt('متن جایگزین تصویر (برای دسترس‌پذیری و سئو):', image.alt || '');
+
+								if (value !== null) {
+									image.alt = value;
+									scheduleDraft();
+								}
+							});
+
+							act('replace').addEventListener('click', function () {
+								close();
+
+								UI.pickMedia(function (picked) {
+									if (!picked) {
+										return;
+									}
+
+									image.src = picked.url || picked.thumb;
+									image.className = 'wp-image-' + picked.id;
+									image.dataset.id = String(picked.id);
+
+									if (picked.width) {
+										image.setAttribute('width', String(picked.width));
+									}
+
+									if (picked.height) {
+										image.setAttribute('height', String(picked.height));
+									}
+
+									updateStats();
+									scheduleDraft();
+								}, { title: 'جایگزینی تصویر' });
+							});
+
+							act('delete').addEventListener('click', function () {
+								close();
+
+								var figure = image.closest('figure');
+
+								if (figure) {
+									figure.remove();
+								} else {
+									image.remove();
+								}
+
+								syncPlaceholder();
+								updateStats();
+								scheduleDraft();
+							});
+						}
+					});
+				}
+
 				/* --- فیلدهای دلخواه --- */
 				var customList = root.querySelector('#custom-fields');
 				var customRows = Array.isArray(post.custom_fields) ? post.custom_fields.slice() : [];
@@ -1792,7 +2147,6 @@
 
 				/* --- جمع‌آوری داده --- */
 				function collect() {
-					var value = bodyInput.value;
 					var fields = {};
 
 					// فیلدهای دلخواه از ورودی‌های روی صفحه خوانده می‌شوند.
@@ -1830,7 +2184,7 @@
 
 					return {
 						title: titleInput.value.trim(),
-						content: htmlMode ? value : textToHtml(value),
+						content: htmlMode ? (bodySource ? bodySource.value : '') : bodyInput.innerHTML,
 						excerpt: excerptNode ? excerptNode.value : '',
 						status: status,
 						featured_media: featuredId,
@@ -1860,7 +2214,7 @@
 
 					if (!payload.content && payload.status === 'publish') {
 						UI.toast('متن نوشته خالی است', 'err');
-						bodyInput.focus();
+						(htmlMode && bodySource ? bodySource : bodyInput).focus();
 						return;
 					}
 

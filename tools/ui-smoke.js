@@ -308,13 +308,18 @@ function check(label, condition) {
 	await go('#/content');
 	await go('#/content/5');
 	var bodyBox = app.querySelector('#post-content');
-	check('متن HTML به متن خوانا تبدیل شد', !!bodyBox && bodyBox.value.indexOf('<p>') === -1 && bodyBox.value.indexOf('پاراگراف اول') > -1);
+	check('متن نوشته در ویرایشگر غنی است', !!bodyBox && bodyBox.getAttribute('contenteditable') === 'true');
+	check('متن خوانا نمایش داده می‌شود نه کد', !!bodyBox && bodyBox.textContent.indexOf('پاراگراف اول') > -1);
 	check('دکمه کد HTML هست', !!app.querySelector('#toggle-html'));
 
 	if (app.querySelector('#toggle-html')) {
 		app.querySelector('#toggle-html').dispatchEvent(new window.Event('click', { bubbles: true }));
 		await wait(120);
-		check('در حالت HTML کد خام دیده می‌شود', app.querySelector('#post-content').value.indexOf('<p>') > -1);
+		var source = app.querySelector('#post-source');
+		check('در حالت HTML کد خام دیده می‌شود', !!source && source.value.indexOf('<p>') > -1);
+
+		app.querySelector('#toggle-html').dispatchEvent(new window.Event('click', { bubbles: true }));
+		await wait(120);
 	}
 
 	console.log('درج عکس و ابزار برش:');
@@ -351,8 +356,24 @@ function check(label, condition) {
 			if (insertBtn) {
 				insertBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
 				await wait(150);
-				check('عکس در متن درج شد', app.querySelector('#post-content').value.indexOf('sb-figure') > -1);
+				check('عکس در متن درج شد', app.querySelector('#post-content').innerHTML.indexOf('sb-figure') > -1);
 			}
+		}
+	}
+
+	console.log('عکس داخل متن:');
+	var insertedImg = app.querySelector('#post-content img');
+	check('عکس در متن واقعاً دیده می‌شود', !!insertedImg);
+
+	if (insertedImg) {
+		insertedImg.dispatchEvent(new window.Event('click', { bubbles: true }));
+		await wait(250);
+		check('منوی عکس باز شد', !!doc.querySelector('[data-img="edit"]') || !!doc.querySelector('[data-img="replace"]'));
+
+		var closeImg = doc.querySelector('#sheet-host .sheet-backdrop');
+		if (closeImg) {
+			closeImg.dispatchEvent(new window.Event('click', { bubbles: true }));
+			await wait(150);
 		}
 	}
 
@@ -372,7 +393,7 @@ function check(label, condition) {
 		if (tableBlock) {
 			tableBlock.dispatchEvent(new window.Event('click', { bubbles: true }));
 			await wait(150);
-			check('جدول در متن درج شد', app.querySelector('#post-content').value.indexOf('sb-table') > -1);
+			check('جدول در متن درج شد', app.querySelector('#post-content').innerHTML.indexOf('sb-table') > -1);
 		}
 	}
 
@@ -437,6 +458,20 @@ function check(label, condition) {
 	console.log('جست‌وجوی سراسری:');
 	await go('#/search');
 	check('کادر جست‌وجو باز شد', !!app.querySelector('#global-search'));
+
+	console.log('برگشت در تغییر رمز:');
+	await go('#/more');
+	var lockBtn = app.querySelector('#lock-settings');
+	check('دکمه تغییر رمز در کارت امنیت هست', !!lockBtn);
+
+	if (lockBtn) {
+		lockBtn.dispatchEvent(new window.Event('click', { bubbles: true }));
+		await wait(300);
+		check('صفحه قفل باز شد', !!doc.querySelector('[data-type="pin"]'));
+		check('برگشت از صفحه قفل اپ را بیرون نمی‌برد', window.__sbHardwareBack() === '1');
+		await wait(250);
+		check('بعد از برگشت به صفحه قبل برگشتیم', !!app.querySelector('#lock-settings'));
+	}
 
 	if (pageErrors.length) {
 		console.log('\nخطاهای صفحه:');

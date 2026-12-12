@@ -18,7 +18,7 @@
 		{ name: 'dashboard', label: 'خانه', icon: 'home' },
 		{ name: 'orders', label: 'سفارش‌ها', icon: 'cart', module: 'woo', badge: 'orders_pending' },
 		{ name: 'content', label: 'محتوا', icon: 'pen', module: 'content' },
-		{ name: 'health', label: 'سلامت', icon: 'pulse', module: 'health' },
+		{ name: 'comments', label: 'دیدگاه', icon: 'comment', module: 'comments', badge: 'comments_pending' },
 		{ name: 'more', label: 'بیشتر', icon: 'menu' }
 	];
 
@@ -118,11 +118,60 @@
 		}
 	};
 
+	/**
+	 * گرداننده‌های برگشت.
+	 *
+	 * صفحه‌هایی که تمام‌صفحه باز می‌شوند (مثل تنظیم قفل) با این فهرست
+	 * می‌توانند برگشت را خودشان مدیریت کنند تا کاربر از برنامه بیرون نیفتد.
+	 */
+	App.backHandlers = [];
+
+	/**
+	 * ثبت گرداننده برگشت.
+	 *
+	 * @param {Function} handler تابعی که true برمی‌گرداند اگر مدیریت کرد.
+	 * @returns {Function} تابع حذف.
+	 */
+	App.pushBackHandler = function (handler) {
+		App.backHandlers.push(handler);
+
+		return function () {
+			var index = App.backHandlers.indexOf(handler);
+
+			if (index > -1) {
+				App.backHandlers.splice(index, 1);
+			}
+		};
+	};
+
+	/**
+	 * اجرای گرداننده برگشت فعال (تازه‌ترین اول).
+	 *
+	 * @returns {boolean} درست اگر یکی مدیریت کرد.
+	 */
+	App.runBackHandler = function () {
+		for (var i = App.backHandlers.length - 1; i >= 0; i--) {
+			try {
+				if (App.backHandlers[i]()) {
+					return true;
+				}
+			} catch (error) {
+				/* نادیده: گرداننده خراب نباید برگشت را قفل کند */
+			}
+		}
+
+		return false;
+	};
+
 	App.back = function () {
 		// اگر پنجره‌ای (انتخاب تصویر، بلوک، تنظیمات…) باز است، اول همان
 		// بسته می‌شود. قبلاً برگشت کاربر را از صفحه بیرون می‌برد و نوشته
 		// نیمه‌کاره رها می‌شد.
 		if (UI.closeTopSheet && UI.closeTopSheet()) {
+			return;
+		}
+
+		if (App.runBackHandler()) {
 			return;
 		}
 
@@ -146,6 +195,10 @@
 			return '1';
 		}
 
+		if (App.runBackHandler()) {
+			return '1';
+		}
+
 		return '0';
 	};
 
@@ -154,6 +207,30 @@
 	function tabBar(active) {
 		var modules = (App.session && App.session.modules) || {};
 		var counts = (App.session && App.session.counts) || {};
+
+		// صفحه‌های زیرمجموعه هم تب مربوط خودشان را روشن نگه می‌دارند.
+		var parents = {
+			content: 'content',
+			terms: 'content',
+			media: 'content',
+			comments: 'comments',
+			orders: 'orders',
+			products: 'orders',
+			health: 'more',
+			users: 'more',
+			plugins: 'more',
+			site: 'more',
+			themes: 'more',
+			menus: 'more',
+			widgets: 'more',
+			'site-settings': 'more',
+			logs: 'more',
+			settings: 'more',
+			about: 'more',
+			search: 'dashboard'
+		};
+
+		var current = parents[active] || active;
 
 		var items = TABS.filter(function (tab) {
 			return !tab.module || modules[tab.module];
@@ -165,10 +242,11 @@
 				badge = '<span class="tab-badge">' + (value > 99 ? '99+' : UI.num(value)) + '</span>';
 			}
 
-			return '<a href="#/' + tab.name + '" class="' + (active === tab.name ? 'active' : '') + '">' +
+			return '<a href="#/' + tab.name + '" class="tab' + (current === tab.name ? ' active' : '') + '" ' +
+				'aria-label="' + UI.esc(tab.label) + '"' + (current === tab.name ? ' aria-current="page"' : '') + '>' +
 				badge +
-				'<span class="ico">' + Icons.svg(tab.icon, 22) + '</span>' +
-				'<span>' + tab.label + '</span>' +
+				'<span class="tab-ico">' + Icons.svg(tab.icon, 21) + '</span>' +
+				'<span class="tab-label">' + UI.esc(tab.label) + '</span>' +
 				'</a>';
 		});
 
@@ -262,6 +340,10 @@
 				offline: !navigator.onLine
 			});
 
+			// محتوای تازه بلافاصله از بالای صفحه دیده شود، حتی پیش از
+			// کامل‌شدن mount.
+			scrollToTop();
+
 			if (result && typeof result.mount === 'function') {
 				result.mount(document.getElementById('page'), route);
 			}
@@ -278,7 +360,53 @@
 			);
 		}
 
-		window.scrollTo(0, 0);
+		scrollToTop();
+	}
+
+	/**
+	 * بردن صفحه به بالا.
+	 *
+	 * چرا چند روش؟
+	 * در WebView اندروید گاهی بدنه صفحه اسکرول‌کننده اصلی است و گاهی
+	 * عنصر ریشه؛ و اگر محتوا تازه ساخته شده باشد، یک بار اسکرول کافی
+	 * نیست. برای همین هم اسکرول‌کننده واقعی پیدا می‌شود و هم چند بار
+	 * (بلافاصله، بعد از رسم و کمی بعد) صفر می‌شود.
+	 */
+	function scrollToTop() {
+		function reset() {
+			try {
+				window.scrollTo(0, 0);
+				document.documentElement.scrollTop = 0;
+				document.body.scrollTop = 0;
+
+				if (document.scrollingElement) {
+					document.scrollingElement.scrollTop = 0;
+				}
+
+				var app = document.getElementById('app');
+
+				if (app) {
+					app.scrollTop = 0;
+				}
+
+				var page = document.getElementById('page');
+
+				if (page) {
+					page.scrollTop = 0;
+				}
+			} catch (error) {
+				/* نادیده */
+			}
+		}
+
+		reset();
+
+		if (typeof window.requestAnimationFrame === 'function') {
+			window.requestAnimationFrame(reset);
+		}
+
+		setTimeout(reset, 60);
+		setTimeout(reset, 220);
 	}
 
 	/**
@@ -1110,12 +1238,30 @@
 		host.className = 'auth-wrap';
 
 		var step = 'choose';
+		var removeBack = null;
+
+		// برگشت (دکمه اپ و دکمه گوشی) اول یک مرحله عقب می‌رود و اگر در
+		// مرحله اول بودیم، از تنظیم قفل بیرون می‌آید؛ برنامه بسته نمی‌شود.
+		if (App.pushBackHandler) {
+			removeBack = App.pushBackHandler(function () {
+				if (step === 'choose') {
+					finish();
+					return true;
+				}
+
+				paintChoose();
+				return true;
+			});
+		}
 
 		function paintChoose() {
 			step = 'choose';
 
 			host.innerHTML =
 				'<div class="lock-body">' +
+				(!options.firstRun
+					? '<button class="btn btn-sm btn-ghost lock-back" data-lock-back>' + Icons.svg('back', 15) + ' بازگشت</button>'
+					: '') +
 				'<div class="lock-head">' +
 				'<div class="lock-avatar">' + Icons.svg('lock', 30) + '</div>' +
 				'<h2>' + (options.firstRun ? 'یک قفل برای اپ بگذارید' : 'قفل اپ') + '</h2>' +
@@ -1163,9 +1309,19 @@
 					finish();
 				});
 			}
+
+			var backTop = host.querySelector('[data-lock-back]');
+			if (backTop) {
+				backTop.addEventListener('click', finish);
+			}
 		}
 
 		function finish() {
+			if (removeBack) {
+				removeBack();
+				removeBack = null;
+			}
+
 			if (options.onDone) {
 				options.onDone();
 			} else {

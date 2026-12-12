@@ -1221,6 +1221,22 @@
 			'</div>' +
 
 			'<div class="card">' +
+			'<div class="card-title">' + Icons.svg('puzzle', 17) + ' سازگاری با این سایت</div>' +
+			((profile.integrations || []).length
+				? '<p class="tiny muted" style="margin-bottom:8px">این افزونه‌ها روی سایت شما شناسایی شدند و امکاناتشان داخل اپ می‌آید:</p>' +
+					'<div class="chip-row">' + (profile.integrations || []).map(function (item) {
+						return '<span class="chip active">' + UI.esc(item.label) + '</span>';
+					}).join('') + '</div>'
+				: '<p class="tiny muted">افزونه خاصی شناسایی نشد؛ اپ با هر سایت وردپرسی کار می‌کند و فیلدهای خود سایت را می‌خواند.</p>') +
+			((profile.post_types || []).length
+				? '<p class="tiny muted" style="margin-top:10px">نوع محتوا: ' +
+					(profile.post_types || []).map(function (type) {
+						return UI.esc(type.name || type.slug);
+					}).join(' • ') + '</p>'
+				: '') +
+			'</div>' +
+
+			'<div class="card">' +
 			'<div class="card-title">' + Icons.svg('users', 17) + ' حساب شما</div>' +
 			'<div class="row-between small"><span class="muted">نام</span><span>' + UI.esc(user.name || '—') + '</span></div>' +
 			'<div class="row-between small"><span class="muted">ایمیل</span><span dir="ltr">' + UI.esc(user.email || '—') + '</span></div>' +
